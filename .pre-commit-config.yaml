@@ -1,0 +1,36 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.6.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-json
+      - id: check-added-large-files
+        args: ["--maxkb=600"]
+      - id: check-merge-conflict
+      - id: detect-private-key
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.6.9
+    hooks:
+      - id: ruff
+        args: ["--fix"]
+        files: \.py$
+
+  - repo: https://github.com/psf/black
+    rev: 24.8.0
+    hooks:
+      - id: black
+        files: \.py$
+
+  - repo: local
+    hooks:
+      # The compiled Tailwind bundle is committed; rebuild it when the UI changes
+      # so a forgotten build never ships.
+      - id: tailwind-build
+        name: tailwind build (static/tailwind.css)
+        entry: bash -c 'cd static && npm run build --silent'
+        language: system
+        files: ^static/(index\.html|app\.js|clone\.js|input\.css|tailwind\.config\.js)$
+        pass_filenames: false

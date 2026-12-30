@@ -15,9 +15,9 @@ import logging
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import Response
 
-from app.clone import CloneError, STATUS_READY
+from app.clone import STATUS_READY, CloneError
 from app.engines.base import EngineUnavailable, SynthesisError
 from app.schemas import (
     CloneCreatePayload,
@@ -28,10 +28,11 @@ from app.schemas import (
     CloneProfileModel,
     CloneSampleModel,
     CloneSamplesResponse,
+    CloneSampleWeightPayload,
     CloneTrainResponse,
     SynthesisResponse,
 )
-from app.service import MIME_TYPES, TTSService
+from app.service import TTSService
 
 logger = logging.getLogger(__name__)
 
@@ -65,11 +66,14 @@ def _sample_models(service: TTSService, profile_id: str, samples: Any) -> list[C
 def _detail(service: TTSService, profile_id: str) -> CloneDetailResponse:
     profile = service.clones.get(profile_id)
     if profile is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Klon '{profile_id}' tidak ditemukan.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=f"Klon '{profile_id}' tidak ditemukan."
+        )
     return CloneDetailResponse(
         profile=CloneProfileModel(**profile.to_dict()),
         samples=_sample_models(service, profile_id, service.clones.list_samples(profile_id)),
         report=service.clones.report(profile_id),
+        history=service.clones.training_history(profile_id),
     )
 
 
@@ -88,7 +92,14 @@ async def list_clones(service: TTSService = Depends(get_service)) -> CloneListRe
             "sample_rate": config.clone_sample_rate,
             "accepted_extensions": sorted(
                 {
-                    ".wav", ".mp3", ".ogg", ".flac", ".m4a", ".webm", ".aac", ".opus",
+                    ".wav",
+                    ".mp3",
+                    ".ogg",
+                    ".flac",
+                    ".m4a",
+                    ".webm",
+                    ".aac",
+                    ".opus",
                 }
             ),
         },
@@ -117,11 +128,11 @@ async def get_clone(profile_id: str, service: TTSService = Depends(get_service))
 
 
 @router.delete("/{profile_id}", response_model=CloneDeletedResponse, summary="Hapus klon suara")
-async def delete_clone(
-    profile_id: str, service: TTSService = Depends(get_service)
-) -> CloneDeletedResponse:
+async def delete_clone(profile_id: str, service: TTSService = Depends(get_service)) -> CloneDeletedResponse:
     if not service.clones.delete(profile_id):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Klon '{profile_id}' tidak ditemukan.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=f"Klon '{profile_id}' tidak ditemukan."
+        )
     return CloneDeletedResponse(deleted=1, remaining=len(service.clones.list_profiles()))
 
 
@@ -136,7 +147,9 @@ async def upload_samples(
     service: TTSService = Depends(get_service),
 ) -> CloneSamplesResponse:
     if service.clones.get(profile_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Klon '{profile_id}' tidak ditemukan.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=f"Klon '{profile_id}' tidak ditemukan."
+        )
     if not files:
         raise HTTPException(status_code=HTTP_422, detail="Tidak ada berkas yang diunggah.")
 
@@ -196,6 +209,28 @@ async def delete_sample(
     )
 
 
+@router.patch(
+    "/{profile_id}/samples/{sample_id}",
+    response_model=CloneSamplesResponse,
+    summary="Atur bobot sampel",
+)
+async def update_sample_weight(
+    profile_id: str,
+    sample_id: str,
+    payload: CloneSampleWeightPayload,
+    service: TTSService = Depends(get_service),
+) -> CloneSamplesResponse:
+    """Change how strongly one sample counts when the profile is trained."""
+    try:
+        profile, samples = service.clones.set_sample_weight(profile_id, sample_id, payload.weight)
+    except CloneError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return CloneSamplesResponse(
+        profile=CloneProfileModel(**profile.to_dict()),
+        samples=_sample_models(service, profile_id, samples),
+    )
+
+
 @router.get("/{profile_id}/samples/{sample_id}/audio", summary="Putar sampel asli")
 async def sample_audio(
     profile_id: str, sample_id: str, service: TTSService = Depends(get_service)
@@ -231,9 +266,7 @@ async def analyze_sample(
 
 
 @router.post("/{profile_id}/train", response_model=CloneTrainResponse, summary="Latih klon suara")
-async def train_clone(
-    profile_id: str, service: TTSService = Depends(get_service)
-) -> CloneTrainResponse:
+async def train_clone(profile_id: str, service: TTSService = Depends(get_service)) -> CloneTrainResponse:
     try:
         profile, report = await __import__("asyncio").to_thread(service.clones.train, profile_id)
     except CloneError as exc:
@@ -261,7 +294,9 @@ async def preview_clone(
 ) -> SynthesisResponse:
     profile = service.clones.get(profile_id)
     if profile is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Klon '{profile_id}' tidak ditemukan.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=f"Klon '{profile_id}' tidak ditemukan."
+        )
     if profile.status != STATUS_READY:
         raise HTTPException(
             status_code=HTTP_422,

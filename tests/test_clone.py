@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import io
 import wave
 
 import numpy as np
@@ -10,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import audio as audio_utils
-from app.clone import CloneError, CloneStore, STATUS_DRAFT, STATUS_READY
+from app.clone import STATUS_DRAFT, STATUS_READY, CloneError, CloneStore
 from app.config import Settings
 from app.main import app
 from app.service import TTSService
@@ -321,9 +320,7 @@ class TestCloneApi:
             files=[("files", ("a.wav", voice_wav_bytes, "audio/wav"))],
         )
         client.post(f"/api/clones/{profile_id}/train")
-        response = client.post(
-            f"/api/clones/{profile_id}/preview", json={"text": "Halo, ini pratinjau."}
-        )
+        response = client.post(f"/api/clones/{profile_id}/preview", json={"text": "Halo, ini pratinjau."})
         assert response.status_code == 200
         body = response.json()
         assert body["engine"] == "clone"

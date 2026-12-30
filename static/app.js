@@ -381,6 +381,7 @@ function renderVoices(preferred) {
   const target = ids.includes(preferred) ? preferred : ids[0];
   els.voice.value = target;
   updateVoiceHint();
+  if (window.SwariUi) window.SwariUi.populateAbVoices(state.voices);
 }
 
 function updateVoiceHint() {
@@ -448,7 +449,16 @@ async function generate() {
   if (state.busy || !els.text || !els.voice) return;
   hideError();
 
-  const text = els.text.value.trim();
+  // Mode SSML diterjemahkan di klien: teks bersih + pengali kecepatan.
+  const resolved = window.SwariUi
+    ? window.SwariUi.resolveRequestText()
+    : { text: els.text.value, speedMultiplier: 1, valid: true, error: null };
+
+  if (!resolved.valid) {
+    showError(resolved.error || "SSML tidak valid. Periksa tag yang belum ditutup.");
+    return;
+  }
+  const text = String(resolved.text || "").trim();
   if (!text) {
     showError("Teks masih kosong. Tulis sesuatu terlebih dahulu.");
     els.text.focus();
@@ -457,10 +467,12 @@ async function generate() {
 
   setBusy(true);
   try {
+    // Kecepatan slider dikalikan pengali prosody, lalu dijepit ke batas API.
+    const speed = Math.min(3, Math.max(0.25, Number(els.speed.value) * (resolved.speedMultiplier || 1)));
     const payload = {
       text,
       voice: els.voice.value || null,
-      speed: Number(els.speed.value),
+      speed,
       volume: Number(els.volume.value),
       response_format: state.format,
       include_base64: false,
@@ -488,6 +500,9 @@ function renderResult(result) {
       /* Autoplay may be blocked; the user can press play. */
     });
   }
+
+  // Waveform harus dipasang SETELAH `src` diisi: ia membaca src audio.
+  if (window.SwariUi) window.SwariUi.attachResultWaveform();
 
   if (els.metaDuration) els.metaDuration.textContent = formatDuration(result.duration_seconds);
   if (els.metaSize) els.metaSize.textContent = formatBytes(result.size_bytes);

@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Swari — contoh klien JavaScript</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { font: 15px/1.6 ui-sans-serif, system-ui, sans-serif; margin: 0; padding: 32px;
+           max-width: 720px; background: #f8fafc; color: #0f172a; }
+    @media (prefers-color-scheme: dark) { body { background: #0b1020; color: #e2e8f0; } }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    p.sub { margin: 0 0 24px; opacity: .7; font-size: 13px; }
+    label { display: block; font-weight: 600; font-size: 13px; margin: 16px 0 6px; }
+    textarea, input, select { width: 100%; padding: 10px 12px; border-radius: 10px;
+      border: 1px solid rgba(120,120,140,.35); background: transparent; color: inherit;
+      font: inherit; box-sizing: border-box; }
+    button { margin-top: 14px; padding: 10px 16px; border-radius: 10px; border: 0;
+      background: linear-gradient(135deg, #8b5cf6, #d946ef); color: #fff;
+      font: inherit; font-weight: 600; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: wait; }
+    audio { width: 100%; margin-top: 16px; }
+    pre { margin-top: 16px; padding: 12px; border-radius: 10px; overflow: auto;
+      background: rgba(120,120,140,.12); font-size: 12px; }
+    .hint { font-size: 12px; opacity: .65; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <!--
+    Contoh klien paling sederhana: halaman statis yang memanggil API Swari.
+
+    Jalankan server dengan CORS terbuka (default TTS_CORS_ORIGINS=*) lalu buka
+    berkas ini lewat server apa pun, mis. `python -m http.server 5500` di folder
+    ini. Mengandalkan file:// sering diblokir CORS, jadi sajikan lewat HTTP.
+  -->
+  <h1>Swari — contoh klien JavaScript</h1>
+  <p class="sub">Vanilla JS, tanpa dependensi. Ubah base URL bila server ada di host lain.</p>
+
+  <label for="base">Base URL API</label>
+  <input id="base" value="http://127.0.0.1:8000" />
+
+  <label for="apiKey">API key (kosongkan bila server tanpa auth)</label>
+  <input id="apiKey" type="password" placeholder="opsional" autocomplete="off" />
+
+  <label for="text">Teks</label>
+  <textarea id="text" rows="3">Halo dari contoh klien JavaScript! Suara ini dihasilkan oleh API Swari.</textarea>
+
+  <label for="voice">Voice</label>
+  <select id="voice"><option value="">memuat…</option></select>
+
+  <button id="generate">Hasilkan audio</button>
+  <button id="stream" style="background:#334155">Stream (bertahap)</button>
+
+  <audio id="player" controls hidden></audio>
+  <pre id="log">siap.</pre>
+
+  <script>
+    "use strict";
+
+    const $ = (id) => document.getElementById(id);
+
+    function apiBase() {
+      return $("base").value.replace(/\/+$/, "");
+    }
+
+    function headers(extra = {}) {
+      const base = { ...extra };
+      const key = $("apiKey").value.trim();
+      if (key) base["X-API-Key"] = key;
+      return base;
+    }
+
+    function log(message) {
+      $("log").textContent = typeof message === "string" ? message : JSON.stringify(message, null, 2);
+    }
+
+    async function loadVoices() {
+      try {
+        const response = await fetch(`${apiBase()}/api/voices`, { headers: headers() });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const voices = await response.json();
+        $("voice").innerHTML = voices
+          .map((v) => `<option value="${v.id}">${v.name} — ${v.language.toUpperCase()} · ${v.quality}</option>`)
+          .join("");
+        log(`${voices.length} voice tersedia.`);
+      } catch (error) {
+        log(`Gagal memuat voice: ${error.message}`);
+      }
+    }
+
+    async function generate() {
+      $("generate").disabled = true;
+      try {
+        const response = await fetch(`${apiBase()}/api/tts`, {
+          method: "POST",
+          headers: headers({ "Content-Type": "application/json" }),
+          body: JSON.stringify({
+            text: $("text").value,
+            voice: $("voice").value || null,
+            include_base64: false,
+          }),
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.detail || `HTTP ${response.status}`);
+
+        $("player").src = `${apiBase()}${body.audio_url}`;
+        $("player").hidden = false;
+        $("player").play().catch(() => {});
+        log({
+          id: body.id,
+          engine: body.engine,
+          voice: body.voice_name,
+          durasi: `${body.duration_seconds} s`,
+          ukuran: `${body.size_bytes} byte`,
+        });
+      } catch (error) {
+        log(`Gagal: ${error.message}`);
+      } finally {
+        $("generate").disabled = false;
+      }
+    }
+
+    /**
+     * Streaming: baca body respons bertahap dan susun blob saat byte mengalir.
+     * Audio baru bisa diputar setelah stream selesai (Blob butuh data lengkap),
+     * tetapi progres tetap terlihat dan server tidak menunggu seluruh teks selesai.
+     */
+    async function stream() {
+      $("stream").disabled = true;
+      const started = performance.now();
+      try {
+        const response = await fetch(`${apiBase()}/api/tts/stream`, {
+          method: "POST",
+          headers: headers({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ text: $("text").value }),
+        });
+        if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
+
+        const reader = response.body.getReader();
+        const chunks = [];
+        let received = 0;
+        let firstByteMs = null;
+
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (firstByteMs === null) firstByteMs = performance.now() - started;
+          chunks.push(value);
+          received += value.length;
+          log(`mengalir… ${(received / 1024).toFixed(1)} KB`);
+        }
+
+        const blob = new Blob(chunks, { type: "audio/wav" });
+        $("player").src = URL.createObjectURL(blob);
+        $("player").hidden = false;
+        $("player").play().catch(() => {});
+        log({
+          byte_pertama_ms: Math.round(firstByteMs),
+          total_ms: Math.round(performance.now() - started),
+          ukuran: `${(received / 1024).toFixed(1)} KB`,
+        });
+      } catch (error) {
+        log(`Gagal stream: ${error.message}`);
+      } finally {
+        $("stream").disabled = false;
+      }
+    }
+
+    $("generate").addEventListener("click", generate);
+    $("stream").addEventListener("click", stream);
+    $("base").addEventListener("change", loadVoices);
+    loadVoices();
+  </script>
+</body>
+</html>

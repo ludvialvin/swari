@@ -8,8 +8,9 @@ the offline fallback interchangeable from the API's point of view.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, Iterable
+from typing import Any, ClassVar
 
 import numpy as np
 
@@ -101,7 +102,12 @@ class TTSEngine(ABC):
         """Render ``request.text`` to mono float audio."""
 
     def warmup(self) -> None:
-        """Optional hook to load models ahead of the first request."""
+        """Optional hook to load models ahead of the first request.
+
+        Deliberately a no-op: engines that need it override this. Keeping it
+        concrete means callers never need to guard the call with hasattr().
+        """
+        return None
 
     def resolve_voice(self, voice_id: str | None) -> Voice:
         voices = self.list_voices()

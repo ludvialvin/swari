@@ -87,6 +87,11 @@
     reportFill: $("detail-report-fill"),
     reportFeatures: $("detail-report-features"),
     reportNotes: $("detail-report-notes"),
+    spectrum: $("detail-spectrum"),
+    spectrumCanvas: $("detail-spectrum-canvas"),
+    history: $("detail-history"),
+    historyBody: $("detail-history-body"),
+    speakerWarning: $("detail-speaker-warning"),
     dropzone: $("clone-dropzone"),
     fileInput: $("clone-file-input"),
     uploadBtn: $("clone-upload-btn"),
@@ -370,10 +375,79 @@
 
     const report = reportOverride || pageState.current.report;
     renderReport(report, profile);
+    renderHistory(pageState.current && pageState.current.history);
 
     renderSamples();
     renderPreviewState(profile);
     renderList();
+  }
+
+  /**
+   * Gambar grafik spektrum LTAS dari features profil.
+   * Data bisa kosong (profil belum dilatih) - panel disembunyikan.
+   */
+  function renderSpectrum(features) {
+    if (!els.spectrum || !els.spectrumCanvas) return;
+    const freqs = features && Array.isArray(features.ltas_freqs) ? features.ltas_freqs : [];
+    const values = features && Array.isArray(features.ltas_db) ? features.ltas_db : [];
+    if (freqs.length < 2 || freqs.length !== values.length) {
+      els.spectrum.classList.add("hidden");
+      return;
+    }
+    els.spectrum.classList.remove("hidden");
+    // Beri kesempatan layout selesai sebelum menggambar.
+    requestAnimationFrame(() => {
+      if (window.SwariViz) window.SwariViz.drawSpectrum(els.spectrumCanvas, freqs, values);
+    });
+    window.__swariRedrawSpectrum = () => {
+      if (window.SwariViz) window.SwariViz.drawSpectrum(els.spectrumCanvas, freqs, values);
+    };
+  }
+
+  /** Tampilkan peringatan bila sampel tampak berasal dari beberapa pembicara. */
+  function renderSpeakerWarning(report, profile) {
+    if (!els.speakerWarning) return;
+    const check = report && report.speaker_check;
+    const note = check && check.likely_multiple && check.note ? check.note : null;
+    if (!note) {
+      els.speakerWarning.classList.add("hidden");
+      els.speakerWarning.textContent = "";
+      return;
+    }
+    els.speakerWarning.textContent = note;
+    els.speakerWarning.classList.remove("hidden");
+  }
+
+  /** Tabel ringkas riwayat pelatihan. */
+  function renderHistory(entries) {
+    if (!els.history || !els.historyBody) return;
+    const rows = Array.isArray(entries) ? entries : [];
+    if (!rows.length) {
+      els.history.classList.add("hidden");
+      els.historyBody.innerHTML = "";
+      return;
+    }
+    els.history.classList.remove("hidden");
+    els.historyBody.innerHTML = "";
+    // Terbaru di atas.
+    for (const entry of [...rows].reverse()) {
+      const tr = document.createElement("tr");
+      tr.className = "border-t border-violet-200/60 dark:border-violet-400/10";
+      const cells = [
+        formatDate(entry.trained_at),
+        `${entry.sample_count || 0} sampel`,
+        secondsLabel(entry.usable_seconds),
+        qualityLabel(entry.quality, entry.quality_score),
+        entry.median_f0_hz ? `${Math.round(entry.median_f0_hz)} Hz` : "—",
+      ];
+      for (const value of cells) {
+        const td = document.createElement("td");
+        td.className = "px-2 py-1 text-violet-900 dark:text-violet-100";
+        td.textContent = String(value);
+        tr.append(td);
+      }
+      els.historyBody.append(tr);
+    }
   }
 
   function renderPreviewState(profile) {
@@ -463,6 +537,9 @@
       }
     }
 
+    renderSpectrum(features);
+    renderSpeakerWarning(report, profile);
+
     if (els.reportNotes) {
       els.reportNotes.innerHTML = "";
       for (const note of notes) {
@@ -483,6 +560,26 @@
   }
 
   /* ------------------------------------------------------------------ sampel */
+
+  /**
+   * Kirim bobot baru untuk satu sampel.
+   * Backend menurunkan status profil ke draft karena pelatihan harus diulang.
+   */
+  async function updateSampleWeight(sampleId, weight) {
+    if (!pageState.selectedId) return;
+    const payload = await request(
+      `/clones/${encodeURIComponent(pageState.selectedId)}/samples/${encodeURIComponent(sampleId)}`,
+      { method: "PATCH", body: JSON.stringify({ weight }) },
+    );
+    if (pageState.current) {
+      pageState.current.profile = payload.profile;
+      pageState.current.samples = payload.samples;
+      pageState.clones = pageState.clones.map((clone) =>
+        clone.id === payload.profile.id ? { ...clone, ...payload.profile } : clone,
+      );
+      renderDetail();
+    }
+  }
 
   function renderSamples() {
     if (!els.samplesList) return;
@@ -523,6 +620,37 @@
       const src = sample.audio_url || `/api/clones/${pageState.selectedId}/samples/${sample.id}/audio`;
       audio.src = src;
 
+      // Bobot: seberapa besar sampel ini memengaruhi hasil pelatihan.
+      const weightWrap = document.createElement("label");
+      weightWrap.className = "flex shrink-0 items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-400";
+      weightWrap.title = "Bobot sampel saat pelatihan (0.1-3.0). Latih ulang agar berlaku.";
+      const weightLabel = document.createElement("span");
+      weightLabel.textContent = "Bobot";
+      const weightInput = document.createElement("input");
+      weightInput.type = "number";
+      weightInput.min = "0.1";
+      weightInput.max = "3";
+      weightInput.step = "0.1";
+      weightInput.value = String(sample.weight ?? 1);
+      weightInput.setAttribute("aria-label", `Bobot sampel ${sample.filename || ""}`.trim());
+      weightInput.className =
+        "w-14 rounded-lg border border-slate-200 bg-white px-1.5 py-1 text-[11px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-violet-500/40 dark:border-white/10 dark:bg-slate-950/60 dark:text-slate-100";
+      let weightTimer = null;
+      weightInput.addEventListener("change", () => {
+        const value = Number(weightInput.value);
+        if (!Number.isFinite(value) || value < 0.1 || value > 3) {
+          weightInput.value = String(sample.weight ?? 1);
+          return;
+        }
+        clearTimeout(weightTimer);
+        weightTimer = setTimeout(() => {
+          updateSampleWeight(sample.id, value).catch(() => {
+            weightInput.value = String(sample.weight ?? 1);
+          });
+        }, 150);
+      });
+      weightWrap.append(weightLabel, weightInput);
+
       const remove = document.createElement("button");
       remove.type = "button";
       remove.setAttribute("aria-label", `Hapus sampel ${sample.filename || ""}`.trim() || "Hapus sampel");
@@ -533,7 +661,7 @@
         '<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 7.5h12m-1.5 0-.6 10.5a1.5 1.5 0 0 1-1.5 1.4h-4.8a1.5 1.5 0 0 1-1.5-1.4L7.5 7.5m2.25 0V6a1.5 1.5 0 0 1 1.5-1.5h1.5A1.5 1.5 0 0 1 14.25 6v1.5"/></svg>';
       remove.addEventListener("click", () => deleteSample(sample));
 
-      row.append(info, audio, remove);
+      row.append(info, audio, weightWrap, remove);
       els.samplesList.append(row);
     }
   }

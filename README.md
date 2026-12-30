@@ -35,6 +35,13 @@ model tersedia, dan otomatis turun ke `espeak-ng` atau synthesizer placeholder b
 - **Kontrol**: pilihan voice, kecepatan (0.5–2.0×), volume, format WAV/MP3.
 - **Dua halaman** lewat menu: *Studio* dan *Voice Clone*, dengan hash routing.
 - **Mode terang/gelap** dengan pilihan *Sistem* sebagai default (mengikuti tema OS).
+- **Streaming** sintesis (`POST /api/tts/stream`) — audio mulai mengalir per kalimat.
+- **Batch** (`POST /api/tts/batch`) — banyak teks sekaligus, hasilnya satu ZIP.
+- **Job latar belakang** (`POST /api/jobs`) — teks sangat panjang tanpa menahan koneksi.
+- **Normalisasi teks per bahasa** — angka, tanggal, mata uang, dan singkatan diucapkan
+  sebagai kata (Indonesia & Inggris).
+- **Kontrol akses opsional** — API key (`X-API-Key`) dan rate limiting token bucket.
+- **Observabilitas** — log JSON dengan request id, metrik Prometheus di `/metrics`.
 - **Riwayat** tersimpan di disk (bertahan setelah server restart) dengan hapus per item.
 - **API self-documented** di `/docs` (Swagger UI) dan `/redoc`.
 - **UI Tailwind** tanpa build step saat runtime (CSS sudah dikompilasi ke `static/tailwind.css`).
@@ -62,6 +69,13 @@ mengikuti bentuk tile aplikasi, dan gradien ungu→fuchsia sama dengan warna UI.
 Semua logo memakai SVG yang sama secara geometri, jadi tidak ada perbedaan bentuk
 antara favicon, header, dan ikon aplikasi. Kalau logo diubah, cukup sunting
 `static/favicon.svg` lalu jalankan ulang skrip render untuk PNG turunannya.
+
+### Tangkapan layar
+
+| Mode terang | Mode gelap |
+|---|---|
+| ![Studio terang](docs/screenshots/studio-light.png) | ![Studio gelap](docs/screenshots/studio-dark.png) |
+| ![Voice Clone terang](docs/screenshots/clone-light.png) | ![Voice Clone gelap](docs/screenshots/clone-dark.png) |
 
 ---
 
@@ -386,13 +400,55 @@ Kode status untuk kloning: `201` saat membuat profil, `404` bila klon/sampel tid
 `422` bila nama kosong, tidak ada sampel, audio terlalu pendek, atau klon belum dilatih,
 `503` bila engine kloning tidak terpasang.
 
+### Endpoint lanjutan
+
+| Metode | Path | Fungsi |
+|---|---|---|
+| `POST` | `/api/tts/stream` | sintesis bertahap; audio mengalir per potongan kalimat |
+| `POST` | `/api/tts/batch` | banyak teks sekaligus; item gagal dilaporkan per indeks |
+| `GET` | `/api/tts/batch/{id}` | unduh arsip ZIP hasil batch |
+| `POST` | `/api/jobs` | antrekan sintesis panjang, balas `202` + status job |
+| `GET` | `/api/jobs` | daftar job terakhir |
+| `GET` | `/api/jobs/{id}` | status + progres + hasil job |
+| `DELETE` | `/api/jobs/{id}` | batalkan job |
+| `GET` | `/metrics` | metrik Prometheus (bisa dimatikan dengan `TTS_METRICS=0`) |
+
+Contoh streaming:
+
+```bash
+curl -N -X POST http://127.0.0.1:8000/api/tts/stream \
+  -H 'Content-Type: application/json' \
+  -d '{"text":"Kalimat pertama. Kalimat kedua."}' \
+  -o hasil.wav
+```
+
+Respons batch:
+
+```json
+{
+  "batch_id": "c180f1d7ad06",
+  "total": 3,
+  "succeeded": 2,
+  "failed": 1,
+  "format": "wav",
+  "archive_url": "/api/tts/batch/batch-c180f1d7ad06",
+  "results": [
+    {"index": 0, "status": "ok", "id": "20261230-...", "duration_seconds": 1.2},
+    {"index": 1, "status": "error", "error": "teks kosong"}
+  ]
+}
+```
+
 ### Kode status
 
 | Kode | Arti |
 |---|---|
 | `200` | sukses |
-| `404` | `id` audio tidak ditemukan |
+| `202` | job diterima dan akan diproses |
+| `401` | API key tidak valid / tidak dikirim (bila `TTS_API_KEY` diset) |
+| `404` | audio, klon, batch, atau job tidak ditemukan |
 | `422` | teks kosong/terlalu panjang, voice tidak dikenal, sintesis gagal |
+| `429` | melewati rate limit; lihat header `Retry-After` |
 | `503` | engine yang diminta tidak tersedia di lingkungan ini |
 
 ---
@@ -542,6 +598,20 @@ memiliki sidecar `.onnx.json` dengan `phoneme_id_map` dan `audio.sample_rate`.
 | `TTS_CLONE_PITCH_STRENGTH` | `1.0` | kekuatan transfer pitch (0–1) |
 | `TTS_CLONE_TIMBRE_STRENGTH` | `1.0` | kekuatan transfer timbre (0–1) |
 | `TTS_CLONE_LANGUAGE` | `id` | bahasa default profil baru |
+| `TTS_API_KEY` | *(kosong)* | bila diisi, `/api/*` wajib header `X-API-Key` |
+| `TTS_RATE_LIMIT_PER_MINUTE` | `120` | batas permintaan per menit; `0` mematikan |
+| `TTS_RATE_LIMIT_BURST` | `0` | headroom di atas rate; `0` = sebesar rate |
+| `TTS_TEXT_NORMALIZATION` | `auto` | `auto` \| `off` \| `id` \| `en` |
+| `TTS_VERIFY_OUTPUT` | `true` | tolak audio hening/NaN, bukan menyajikannya |
+| `TTS_LOG_FORMAT` | `text` | `json` untuk log shipper |
+| `TTS_METRICS` | `true` | sediakan `/metrics` |
+| `TTS_OUTPUT_TTL_HOURS` | `24` | hapus audio lebih tua dari ini; `0` matikan |
+| `TTS_CLEANUP_INTERVAL_SECONDS` | `900` | frekuensi sweeper latar belakang |
+| `TTS_ONNX_IDLE_EVICTION_SECONDS` | `1800` | lepaskan sesi ONNX yang dingin |
+| `TTS_ONNX_PROVIDERS` | `CPUExecutionProvider` | mis. `CUDAExecutionProvider,CPUExecutionProvider` |
+| `TTS_JOB_MAX_CONCURRENT` | `2` | job paralel maksimum |
+| `TTS_STORAGE` | `local` | `local` atau `s3` (lihat `docs/deployment.md`) |
+| `TTS_CLONE_MAX_PROFILES` | `50` | batas jumlah profil klon |
 | `TTS_CORS_ORIGINS` | `*` | daftar origin dipisah koma |
 | `TTS_ENABLE_DOCS` | `true` | matikan `/docs` di produksi |
 | `TTS_LOG_LEVEL` | `INFO` | level logging |
@@ -595,9 +665,29 @@ source .venv/bin/activate
 pytest -q
 ```
 
-Cakupan tes (159 tes): normalisasi & chunking teks, encoding/resample audio, registry
-engine, pelacakan pitch & konversi suara (`tests/test_dsp.py`), penyimpanan/pelatihan
-klon (`tests/test_clone.py`), dan seluruh endpoint API melalui `TestClient`.
+Cakupan tes (**278 tes**, coverage ±83%): normalisasi & chunking teks, normalisasi
+angka/tanggal/mata uang per bahasa (`tests/test_normalize.py`), encoding/resample audio,
+registry engine, pelacakan pitch & konversi suara (`tests/test_dsp.py`),
+penyimpanan/pelatihan klon (`tests/test_clone.py`), keamanan (API key, rate limit),
+job manager, storage, verifikasi output dan observability (`tests/test_ops.py`),
+regresi kualitas audio (`tests/test_quality.py`), serta seluruh endpoint API.
+
+```bash
+pytest --cov=app --cov-report=term-missing   # coverage
+pytest tests/locustfile.py --help             # tidak dipakai; lihat di bawah
+```
+
+### Uji beban
+
+```bash
+.venv/bin/python -m locust -f tests/locustfile.py --host http://127.0.0.1:8000
+# atau headless:
+.venv/bin/python -m locust -f tests/locustfile.py --host http://127.0.0.1:8000 \
+  --headless -u 8 -r 2 -t 30s --only-summary
+```
+
+Setel `SWARI_LOAD_VOICE` ke voice ONNX untuk mengukur jalur neural, `SWARI_LOAD_ENGINE`
+untuk engine lain. Angka hanya bermakna relatif terhadap mesin yang dipakai.
 
 Tes kloning memakai sinyal suara sintetis (buzz harmonik + formant) sehingga tidak
 membutuhkan berkas audio biner di repo. Setiap tes mendapat direktori sementara

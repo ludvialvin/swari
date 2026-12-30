@@ -1,0 +1,35 @@
+services:
+  swari:
+    build:
+      context: .
+      args:
+        # Set to 0 to skip downloading voices (image becomes ~200 MB smaller).
+        BUILD_MODELS: "1"
+    image: swari:latest
+    container_name: swari
+    ports:
+      - "8000:8000"
+    environment:
+      # Set TTS_API_KEY to protect a publicly reachable instance.
+      TTS_API_KEY: "${TTS_API_KEY:-}"
+      TTS_RATE_LIMIT_PER_MINUTE: "${TTS_RATE_LIMIT_PER_MINUTE:-60}"
+      TTS_LOG_FORMAT: json
+    volumes:
+      # Models and generated audio survive container restarts.
+      - swari-models:/app/models
+      - swari-outputs:/app/outputs
+      - swari-clones:/app/clones
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    # Give the container time to finish in-flight synthesis before dying.
+    stop_grace_period: 30s
+
+volumes:
+  swari-models:
+  swari-outputs:
+  swari-clones:

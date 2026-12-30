@@ -25,8 +25,9 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from app.audio import as_float32
-from app.config import Settings, settings as default_settings
-from app.clone import STATUS_READY, CloneError, CloneProfile, CloneStore
+from app.clone import STATUS_READY, CloneProfile, CloneStore
+from app.config import Settings
+from app.config import settings as default_settings
 from app.dsp import convert_voice
 from app.engines.base import (
     EngineUnavailable,
@@ -70,7 +71,7 @@ class VoiceCloneEngine(TTSEngine):
         config: Settings | None = None,
         store: CloneStore | None = None,
         registry: Any | None = None,
-        processor: "TTSService | None" = None,
+        processor: TTSService | None = None,
     ) -> None:
         self.config = config or default_settings
         self.store = store
@@ -78,7 +79,7 @@ class VoiceCloneEngine(TTSEngine):
         self.processor = processor
 
     # ------------------------------------------------------------------ wiring
-    def attach(self, registry: Any, processor: "TTSService") -> None:
+    def attach(self, registry: Any, processor: TTSService) -> None:
         """Late binding: the registry and service are built after this engine."""
         self.registry = registry
         self.processor = processor
@@ -164,15 +165,9 @@ class VoiceCloneEngine(TTSEngine):
         if registry is None:
             raise EngineUnavailable("registry engine belum terhubung")
 
-        candidates = [
-            engine
-            for engine in registry.available()
-            if engine.id not in _EXCLUDED_BASE_ENGINES
-        ]
+        candidates = [engine for engine in registry.available() if engine.id not in _EXCLUDED_BASE_ENGINES]
         if not candidates:
-            raise EngineUnavailable(
-                "Tidak ada mesin TTS dasar yang tersedia untuk menghasilkan suara."
-            )
+            raise EngineUnavailable("Tidak ada mesin TTS dasar yang tersedia untuk menghasilkan suara.")
 
         if profile.base_voice:
             for engine in candidates:
@@ -209,9 +204,7 @@ class VoiceCloneEngine(TTSEngine):
 
         features = profile.features_object()
         if features is None:
-            raise SynthesisError(
-                f"Klon '{profile.name}' belum memiliki profil suara. Latih terlebih dahulu."
-            )
+            raise SynthesisError(f"Klon '{profile.name}' belum memiliki profil suara. Latih terlebih dahulu.")
 
         base_engine, base_voice = self._pick_base(profile)
 
@@ -219,16 +212,14 @@ class VoiceCloneEngine(TTSEngine):
             text=request.text,
             voice=base_voice,
             speed=request.speed,
-            pitch=0.0,          # the clone stage owns pitch, so keep it neutral
+            pitch=0.0,  # the clone stage owns pitch, so keep it neutral
             volume=1.0,
             speaker=request.speaker,
         )
         try:
             base_result = base_engine.synthesize(base_request)
         except (SynthesisError, EngineUnavailable) as exc:
-            raise SynthesisError(
-                f"Mesin dasar '{base_engine.id}' gagal menghasilkan suara: {exc}"
-            ) from exc
+            raise SynthesisError(f"Mesin dasar '{base_engine.id}' gagal menghasilkan suara: {exc}") from exc
 
         base_audio = as_float32(base_result.audio)
         if base_audio.size == 0:
@@ -256,9 +247,7 @@ class VoiceCloneEngine(TTSEngine):
         if not report.get("timbre_applied"):
             notes.append("Transfer timbre dilewati karena spektrum profil tidak tersedia.")
         if profile.quality_score < 0.45:
-            notes.append(
-                "Kualitas sampel rendah; unggah 10-30s rekaman bersih untuk kemiripan lebih baik."
-            )
+            notes.append("Kualitas sampel rendah; unggah 10-30s rekaman bersih untuk kemiripan lebih baik.")
 
         return SynthesisResult(
             audio=as_float32(converted),
@@ -289,7 +278,9 @@ class VoiceCloneEngine(TTSEngine):
                     except Exception:
                         continue
                     if any(item.id == voice_id for item in voices):
-                        profile = CloneProfile(**{**profile.__dict__, "base_voice": voice_id, "base_engine": engine.id})
+                        profile = CloneProfile(
+                            **{**profile.__dict__, "base_voice": voice_id, "base_engine": engine.id}
+                        )
                         break
         result = self.synthesize(SynthesisRequest(text=text, voice=voice))
         return result, {"profile_id": profile.id, "base_voice": profile.base_voice}

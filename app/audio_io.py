@@ -28,8 +28,20 @@ logger = logging.getLogger(__name__)
 
 #: Extensions we accept on upload.
 SUPPORTED_EXTENSIONS = {
-    ".wav", ".wave", ".mp3", ".ogg", ".oga", ".opus",
-    ".flac", ".m4a", ".mp4", ".aac", ".webm", ".wma", ".aiff", ".aif",
+    ".wav",
+    ".wave",
+    ".mp3",
+    ".ogg",
+    ".oga",
+    ".opus",
+    ".flac",
+    ".m4a",
+    ".mp4",
+    ".aac",
+    ".webm",
+    ".wma",
+    ".aiff",
+    ".aif",
 }
 
 #: Formats libsndfile can usually read; used for nicer error messages.
@@ -57,7 +69,7 @@ def _pcm_bytes_to_float(raw: bytes, width: int) -> np.ndarray:
         bytes_array = np.frombuffer(raw, dtype=np.uint8)
         usable = (bytes_array.size // 3) * 3
         triples = bytes_array[:usable].reshape(-1, 3).astype(np.int32)
-        values = (triples[:, 0] | (triples[:, 1] << 8) | (triples[:, 2] << 16))
+        values = triples[:, 0] | (triples[:, 1] << 8) | (triples[:, 2] << 16)
         values = np.where(values >= 0x800000, values - 0x1000000, values)
         return values.astype(np.float32) / 8388608.0
     raise AudioDecodeError(f"unsupported PCM sample width: {width} bytes")
@@ -95,10 +107,19 @@ def _decode_with_ffmpeg(data: bytes) -> tuple[np.ndarray, int]:
         raise AudioDecodeError("ffmpeg is not installed")
     process = subprocess.run(
         [
-            binary, "-hide_banner", "-loglevel", "error",
-            "-i", "pipe:0",
-            "-vn",                      # ignore cover art / video streams
-            "-f", "wav", "-acodec", "pcm_s16le", "-ac", "1",
+            binary,
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+            "pipe:0",
+            "-vn",  # ignore cover art / video streams
+            "-f",
+            "wav",
+            "-acodec",
+            "pcm_s16le",
+            "-ac",
+            "1",
             "pipe:1",
         ],
         input=data,
@@ -126,8 +147,7 @@ def decode_audio(data: bytes, filename: str | None = None) -> tuple[np.ndarray, 
     suffix = Path(label).suffix.lower()
     if suffix and suffix not in SUPPORTED_EXTENSIONS:
         raise AudioDecodeError(
-            f"format '{suffix}' is not supported "
-            f"(accepted: {', '.join(sorted(SUPPORTED_EXTENSIONS))})"
+            f"format '{suffix}' is not supported " f"(accepted: {', '.join(sorted(SUPPORTED_EXTENSIONS))})"
         )
 
     errors: list[str] = []

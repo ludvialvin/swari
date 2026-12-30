@@ -60,8 +60,8 @@ class TestSpectrum:
     def test_ltas_returns_matching_grids(self, synthetic_voice):
         freqs, db = ltas(synthetic_voice(duration=3.0), RATE)
         assert freqs.size == db.size > 10
-        assert np.all(np.diff(freqs) > 0)      # log-spaced ascending
-        assert abs(float(db.mean())) < 1e-6    # mean-removed
+        assert np.all(np.diff(freqs) > 0)  # log-spaced ascending
+        assert abs(float(db.mean())) < 1e-6  # mean-removed
 
     def test_ltas_of_silence_is_finite(self):
         _, db = ltas(np.zeros(RATE, dtype=np.float32), RATE)
@@ -72,9 +72,7 @@ class TestSpectrum:
         assert spectral_tilt(freqs, db) < 0.0
 
     def test_brightness_separates_voices(self, synthetic_voice):
-        dark = extract_features(
-            synthetic_voice(f0=100.0, formants=((400.0, 1.0), (800.0, 0.4))), RATE
-        )
+        dark = extract_features(synthetic_voice(f0=100.0, formants=((400.0, 1.0), (800.0, 0.4))), RATE)
         bright = extract_features(
             synthetic_voice(f0=100.0, formants=((900.0, 1.0), (2600.0, 0.9), (4200.0, 0.7))), RATE
         )

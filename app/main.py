@@ -18,6 +18,7 @@ Endpoints
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from contextlib import asynccontextmanager
 
@@ -28,6 +29,15 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
 from app.engines import EngineUnavailable, SynthesisError
+from app.jobs import JobManager
+from app.observability import (
+    MetricsMiddleware,
+    configure_logging,
+    metrics_available,
+    render_metrics,
+)
+from app.routers.clone import router as clone_router
+from app.routers.longform import router as longform_router
 from app.schemas import (
     ConfigResponse,
     DeleteResponse,
@@ -38,7 +48,7 @@ from app.schemas import (
     SynthesisResponse,
     VoiceModel,
 )
-from app.routers.clone import router as clone_router
+from app.security import ApiKeyMiddleware, RateLimiterMiddleware
 from app.service import TTSService
 
 logger = logging.getLogger(__name__)
@@ -46,9 +56,7 @@ logger = logging.getLogger(__name__)
 #: Starlette renamed this constant; keep a single alias so upgrading is painless.
 #: Starlette renamed 422; fall back to the old name on older releases
 #: without touching the deprecated attribute (which warns on access).
-HTTP_422 = getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", None) or getattr(
-    status, "HTTP_422_UNPROCESSABLE_ENTITY"
-)
+HTTP_422 = getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", None) or status.HTTP_422_UNPROCESSABLE_ENTITY
 
 
 def _configure_logging() -> None:
@@ -58,12 +66,31 @@ def _configure_logging() -> None:
     )
 
 
+async def _maintenance_loop(service: TTSService) -> None:
+    """Periodically purge expired audio and evict cold ONNX sessions."""
+    interval = max(30.0, service.config.cleanup_interval_seconds)
+    while True:
+        try:
+            await asyncio.sleep(interval)
+            stats = await asyncio.to_thread(service.maintenance)
+            if stats.get("purged") or stats.get("sessions_evicted"):
+                logger.info("maintenance: %s", stats)
+        except asyncio.CancelledError:  # pragma: no cover - shutdown path
+            raise
+        except Exception:  # pragma: no cover - maintenance must never crash
+            logger.exception("maintenance sweep failed")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Build the service once and warm up the default engine."""
-    _configure_logging()
+    """Build the service once, warm up the default engine, start housekeeping."""
+    configure_logging(settings.log_level, settings.log_format)
     service = TTSService(settings)
     app.state.service = service
+    app.state.jobs = JobManager(
+        max_workers=settings.job_max_concurrent,
+        retention_seconds=settings.job_retention_seconds,
+    )
     try:
         engine = service.registry.default_engine()
         logger.info("default engine: %s (%d voices)", engine.id, len(service.voices()))
@@ -72,7 +99,22 @@ async def lifespan(app: FastAPI):
         logger.error("no usable engine at startup: %s", exc)
     except Exception:  # pragma: no cover - warmup must never block startup
         logger.exception("engine warmup failed")
-    yield
+
+    maintenance = None
+    if settings.output_ttl_hours > 0 or settings.onnx_idle_eviction_seconds > 0:
+        maintenance = asyncio.create_task(_maintenance_loop(service))
+
+    try:
+        yield
+    finally:
+        if maintenance is not None:
+            maintenance.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await maintenance
+        jobs = getattr(app.state, "jobs", None)
+        if jobs is not None:
+            jobs.shutdown()
+        logger.info("shutdown complete")
 
 
 app = FastAPI(
@@ -91,6 +133,7 @@ app = FastAPI(
 )
 
 app.include_router(clone_router)
+app.include_router(longform_router)
 
 app.add_middleware(
     CORSMiddleware,
@@ -99,6 +142,18 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(MetricsMiddleware)
+# Auth before rate limiting: a rejected key should not consume budget, and the
+# limiter keys buckets by the (hashed) API key when auth is on.
+if settings.rate_limit_per_minute > 0:
+    app.add_middleware(
+        RateLimiterMiddleware,
+        limit=settings.rate_limit_per_minute,
+        window_seconds=60.0,
+        burst=settings.rate_limit_burst_effective,
+    )
+if settings.auth_enabled:
+    app.add_middleware(ApiKeyMiddleware, api_key=settings.api_key)
 
 
 def get_service(request: Request) -> TTSService:
@@ -111,12 +166,32 @@ def get_service(request: Request) -> TTSService:
 
 @app.exception_handler(SynthesisError)
 async def _synthesis_error_handler(_: Request, exc: SynthesisError) -> JSONResponse:
-    return JSONResponse(status_code=HTTP_422, content={"detail": str(exc), "code": "synthesis_failed", "context": {}})
+    return JSONResponse(
+        status_code=HTTP_422, content={"detail": str(exc), "code": "synthesis_failed", "context": {}}
+    )
 
 
 @app.exception_handler(EngineUnavailable)
 async def _engine_error_handler(_: Request, exc: EngineUnavailable) -> JSONResponse:
-    return JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content={"detail": str(exc), "code": "engine_unavailable", "context": {}})
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={"detail": str(exc), "code": "engine_unavailable", "context": {}},
+    )
+
+
+# -------------------------------------------------------------------- metrics
+@app.get("/metrics", include_in_schema=False)
+async def metrics() -> Response:
+    """Prometheus scrape endpoint (text exposition format)."""
+    if not settings.metrics_enabled:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="metrics disabled")
+    return Response(content=render_metrics(), media_type="text/plain; version=0.0.4; charset=utf-8")
+
+
+@app.get("/api/metrics/status", tags=["meta"])
+async def metrics_status() -> dict:
+    """Report whether the Prometheus client is installed and enabled."""
+    return {"enabled": settings.metrics_enabled, "client_available": metrics_available()}
 
 
 # ------------------------------------------------------------------ meta API
@@ -165,7 +240,9 @@ async def voices(
 
 # ------------------------------------------------------------------- synthesis
 @app.post("/api/tts", response_model=SynthesisResponse, tags=["synthesis"])
-async def synthesize(payload: SynthesisPayload, service: TTSService = Depends(get_service)) -> SynthesisResponse:
+async def synthesize(
+    payload: SynthesisPayload, service: TTSService = Depends(get_service)
+) -> SynthesisResponse:
     """Convert text to speech and return a URL (plus optional inline data URI)."""
     try:
         record, audio_payload, mime = await asyncio.to_thread(

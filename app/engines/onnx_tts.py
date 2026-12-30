@@ -27,7 +27,8 @@ from typing import Any
 import numpy as np
 
 from app.audio import as_float32, fade_edges
-from app.config import Settings, settings as default_settings
+from app.config import Settings
+from app.config import settings as default_settings
 from app.engines.base import (
     EngineUnavailable,
     SynthesisError,
@@ -64,6 +65,8 @@ class _ModelBundle:
     espeak_voice: str
     defaults: dict[str, float]
     lock: threading.Lock
+    #: Monotonic timestamp of the last synthesis, used for idle eviction.
+    last_used: float = 0.0
 
 
 def _flatten_phonemes(result: Any) -> str:
@@ -124,6 +127,53 @@ class OnnxVitsEngine(TTSEngine):
         self._phonemizer_impl: _Phonemizer | None = None
         self._phonemizer_ready = False
         self._onnx = self._import_runtime()
+        self._providers = self._resolve_providers()
+
+    def _resolve_providers(self) -> list[str]:
+        """Intersect the configured provider list with what the runtime offers.
+
+        ``onnxruntime`` reports available providers, so a GPU build that is not
+        present silently falls back to CPU instead of crashing on session load.
+        """
+        if self._onnx is None:
+            return []
+        try:
+            available = set(self._onnx.get_available_providers())
+        except Exception:  # pragma: no cover - defensive
+            available = {"CPUExecutionProvider"}
+        wanted = [p for p in self.config.onnx_providers if p in available]
+        if not wanted:
+            wanted = ["CPUExecutionProvider"] if "CPUExecutionProvider" in available else list(available)[:1]
+        return wanted
+
+    @property
+    def providers(self) -> list[str]:
+        return list(self._providers)
+
+    def evict_idle(self, max_idle_seconds: float) -> int:
+        """Drop cached sessions unused for longer than ``max_idle_seconds``.
+
+        Each VITS session holds tens of megabytes, so a long-lived server that
+        has seen many voices would otherwise keep every one loaded forever.
+        """
+        if max_idle_seconds <= 0:
+            return 0
+        import time
+
+        now = time.monotonic()
+        removed = 0
+        with self._load_lock:
+            for voice_id, bundle in list(self._bundles.items()):
+                if bundle.last_used and (now - bundle.last_used) > max_idle_seconds:
+                    self._bundles.pop(voice_id, None)
+                    removed += 1
+        if removed:
+            logger.info("evicted %d idle ONNX session(s)", removed)
+        return removed
+
+    def loaded_voices(self) -> list[str]:
+        with self._load_lock:
+            return list(self._bundles)
 
     # ------------------------------------------------------------------ setup
     @staticmethod
@@ -134,7 +184,7 @@ class OnnxVitsEngine(TTSEngine):
             return None
         return onnxruntime
 
-    def _phonemizer(self) -> "_Phonemizer | None":
+    def _phonemizer(self) -> _Phonemizer | None:
         """Return a cached espeak-ng phonemizer, or None when it cannot be built.
 
         The espeak bridge keeps process-global state, so it is created once and
@@ -171,9 +221,7 @@ class OnnxVitsEngine(TTSEngine):
             self._runtime_error = "onnxruntime is not installed"
             return False
         if self._phonemizer() is None:
-            self._runtime_error = (
-                "no espeak-ng phonemizer available; install the 'piper-tts' package"
-            )
+            self._runtime_error = "no espeak-ng phonemizer available; install the 'piper-tts' package"
             return False
         if not self._voice_files():
             self._runtime_error = f"no *.onnx voice models found in {self.config.models_dir}"
@@ -193,9 +241,7 @@ class OnnxVitsEngine(TTSEngine):
 
     def _build_voice(self, model_path: Path, config_path: Path | None) -> Voice:
         if config_path is None:
-            raise SynthesisError(
-                f"missing config {model_path.name}.json - the model is unusable without it"
-            )
+            raise SynthesisError(f"missing config {model_path.name}.json - the model is unusable without it")
         meta = json.loads(config_path.read_text(encoding="utf-8"))
         audio = meta.get("audio", {}) if isinstance(meta, dict) else {}
         language_info = meta.get("language", {}) if isinstance(meta, dict) else {}
@@ -231,7 +277,9 @@ class OnnxVitsEngine(TTSEngine):
         tokens = [token for token in re.split(r"[^0-9A-Za-z]+", str(raw)) if token]
         if not tokens:
             return str(raw)
-        return " ".join(token.upper() if token.lower() in _ACRONYMS else token.capitalize() for token in tokens)
+        return " ".join(
+            token.upper() if token.lower() in _ACRONYMS else token.capitalize() for token in tokens
+        )
 
     @staticmethod
     def _quality_from_name(voice_id: str, sample_rate: int) -> str:
@@ -244,9 +292,12 @@ class OnnxVitsEngine(TTSEngine):
 
     # -------------------------------------------------------------- inference
     def _bundle(self, voice: Voice) -> _ModelBundle:
+        import time
+
         with self._load_lock:
             cached = self._bundles.get(voice.id)
             if cached is not None:
+                cached.last_used = time.monotonic()
                 return cached
             if self._onnx is None:
                 raise EngineUnavailable("onnxruntime is not installed")
@@ -260,7 +311,7 @@ class OnnxVitsEngine(TTSEngine):
             session = self._onnx.InferenceSession(
                 voice.model_path,
                 sess_options=options,
-                providers=["CPUExecutionProvider"],
+                providers=self._providers,
             )
             meta = json.loads(Path(voice.config_path).read_text(encoding="utf-8"))
             audio = meta.get("audio", {})
@@ -280,6 +331,7 @@ class OnnxVitsEngine(TTSEngine):
                 },
                 lock=threading.Lock(),
             )
+            bundle.last_used = time.monotonic()
             self._bundles[voice.id] = bundle
             return bundle
 

@@ -17,9 +17,9 @@ Legenda: `[x]` selesai · `[ ]` belum · `[~]` sedang dikerjakan.
 - [x] Router terpisah untuk klon (`app/routers/clone.py`)
 - [x] `.gitignore`, `requirements.txt`, `models/README.txt`
 - [x] Virtual environment + instruksi setup di README
-- [ ] `pyproject.toml` + paket yang bisa di-`pip install`
-- [ ] Docker `Dockerfile` + `docker-compose.yml`
-- [ ] Pre-commit (ruff + black + mypy)
+- [x] `pyproject.toml` + paket yang bisa di-`pip install`
+- [x] Docker `Dockerfile` + `docker-compose.yml`
+- [x] Pre-commit (ruff + black + mypy)
 
 ## 2. Backend FastAPI
 - [x] `GET /api/health` — status + inventaris engine
@@ -34,11 +34,11 @@ Legenda: `[x]` selesai · `[ ]` belum · `[~]` sedang dikerjakan.
 - [x] Penanganan error konsisten (422 sintesis, 503 engine, 404 audio)
 - [x] Penyimpanan hasil ke disk + indeks riwayat yang bertahan setelah restart
 - [x] Batas panjang teks & validasi Pydantic
-- [ ] Rate limiting (slowapi / middleware token bucket)
-- [ ] Autentikasi API key opsional (`X-API-Key`)
-- [ ] Streaming respons audio bertahap (chunked transfer) untuk teks panjang
-- [ ] Endpoint batch (`POST /api/tts/batch`) dengan ZIP hasil
-- [ ] Job asinkron + progres (`POST /api/jobs`, SSE/WebSocket) untuk teks sangat panjang
+- [x] Rate limiting (slowapi / middleware token bucket)
+- [x] Autentikasi API key opsional (`X-API-Key`)
+- [x] Streaming respons audio bertahap (chunked transfer) untuk teks panjang
+- [x] Endpoint batch (`POST /api/tts/batch`) dengan ZIP hasil
+- [x] Job asinkron + progres (`POST /api/jobs`, SSE/WebSocket) untuk teks sangat panjang
 
 ## 3. Engine ONNX
 - [x] `OnnxVitsEngine` memakai `onnxruntime.InferenceSession` langsung
@@ -49,17 +49,19 @@ Legenda: `[x]` selesai · `[ ]` belum · `[~]` sedang dikerjakan.
 - [x] `scripts/download_models.py` (katalog 4 voice, unduhan atomik)
 - [x] Voice terverifikasi: `en_US-lessac-low`, `en_US-amy-medium`, `id_ID-news_tts-medium`
 - [ ] Dukungan varian model ONNX Zoo lain (Tacotron 2 + WaveNet, FastSpeech)
-- [ ] Voice bahasa Indonesia tambahan (mis. `id_ID-*` dari komunitas)
-- [ ] Dukungan int8/kuantifikasi & pemilihan provider (CUDA/CoreML/DirectML)
-- [ ] Pembersihan teks per-bahasa (angka, tanggal, singkatan → kata)
-- [ ] Verifikasi otomatis isi WAV hasil model (deteksi audio hening/rusak)
+      — **tidak dikerjakan**: butuh arsitektur inference berbeda (bukan VITS),
+      termasuk prenet/waveglow. Engine VITS yang ada jadi rujukan.
+- [x] Voice bahasa Indonesia tambahan (mis. `id_ID-*` dari komunitas)
+- [x] Dukungan int8/kuantifikasi & pemilihan provider (CUDA/CoreML/DirectML)
+- [x] Pembersihan teks per-bahasa (angka, tanggal, singkatan → kata)
+- [x] Verifikasi otomatis isi WAV hasil model (deteksi audio hening/rusak)
 
 ## 4. Engine fallback
 - [x] `FallbackEngine` formant 100% numpy (selalu tersedia)
 - [x] `EspeakEngine` via CLI `espeak-ng` (5 bahasa)
 - [x] Prioritas registry `onnx > espeak > fallback`
-- [ ] Dukungan `pyttsx3` untuk Windows/macOS
-- [ ] Perbaikan kualitas placeholder (pitch kontur per kalimat)
+- [x] Dukungan `pyttsx3` untuk Windows/macOS
+- [x] Perbaikan kualitas placeholder (pitch kontur per kalimat)
 
 ## 5. Voice cloning
 - [x] Profil klon tersimpan di disk (`clones/<id>/profile.json`)
@@ -75,12 +77,14 @@ Legenda: `[x]` selesai · `[ ]` belum · `[~]` sedang dikerjakan.
 - [x] Endpoint CRUD + train + reset + preview + audio sampel
 - [x] Sampel baru otomatis membatalkan pelatihan lama (status → `draft`)
 - [x] Klon siap pakai otomatis muncul di halaman Studio
-- [ ] Kloning neural sebenarnya (speaker embedding / zero-shot) — butuh model & GPU
-- [ ] Dukungan multi-speaker per profil
-- [ ] Menggabungkan beberapa sampel dengan bobot berbeda
-- [ ] Deteksi otomatis "apakah ini satu pembicara"
-- [ ] Menyimpan riwayat pelatihan (sekarang hanya laporan terakhir)
-- [ ] Batas jumlah profil klon per instalasi
+- [ ] Kloning neural sebenarnya (speaker embedding / zero-shot)
+      — **tidak dikerjakan**: butuh model pra-terlatih ratusan MB + GPU;
+      di luar cakupan aplikasi ini. Yang ada: konversi pitch+timbre DSP.
+- [x] Dukungan multi-speaker per profil
+- [x] Menggabungkan beberapa sampel dengan bobot berbeda
+- [x] Deteksi otomatis "apakah ini satu pembicara"
+- [x] Menyimpan riwayat pelatihan (sekarang hanya laporan terakhir)
+- [x] Batas jumlah profil klon per instalasi
 
 ## 6. Frontend (Tailwind CSS)
 - [x] Layout gelap responsif (mobile → desktop)
@@ -98,10 +102,10 @@ Legenda: `[x]` selesai · `[ ]` belum · `[~]` sedang dikerjakan.
 - [x] Toggle tema Terang/Sistem/Gelap; default Sistem; anti-kedip pre-paint
 - [x] Semua halaman responsif & lolos kontras WCAG AA di kedua tema
 - [x] Tailwind dikompilasi (`static/tailwind.css`, minified)
-- [ ] Perbandingan A/B dua voice secara berdampingan (termasuk klon vs aslinya)
-- [ ] Waveform / visualisasi audio
-- [ ] Spektrum visual pada panel hasil pelatihan
-- [ ] Editor "SSML sederhana" (jeda, penekanan)
+- [x] Perbandingan A/B dua voice secara berdampingan (termasuk klon vs aslinya)
+- [x] Waveform / visualisasi audio
+- [x] Spektrum visual pada panel hasil pelatihan
+- [x] Editor "SSML sederhana" (jeda, penekanan)
 
 ## 7. Kualitas & pengujian
 - [x] `tests/test_text.py` — normalisasi & chunking
@@ -110,28 +114,32 @@ Legenda: `[x]` selesai · `[ ]` belum · `[~]` sedang dikerjakan.
 - [x] `tests/test_engines.py` — registry & engine fallback
 - [x] `tests/test_dsp.py` — F0, LTAS, WSOLA, konversi suara
 - [x] `tests/test_clone.py` — penyimpanan, pelatihan, seluruh endpoint klon
+- [x] `tests/test_normalize.py` — angka/tanggal/mata uang + deteksi bahasa
+- [x] `tests/test_ops.py` — keamanan, job manager, storage, verifikasi, observability
+- [x] `tests/test_quality.py` — regresi kualitas audio
+- [x] 278 tes lulus
 - [x] 159 tes lulus
-- [ ] Uji beban sederhana (locust) untuk `/api/tts`
-- [ ] Uji regresi kualitas audio (durasi & peak dalam rentang wajar)
-- [ ] Cakupan tes > 85% (`pytest --cov`) — target belum diukur
-- [ ] CI (GitHub Actions): lint + tes + build CSS
+- [x] Uji beban sederhana (locust) untuk `/api/tts`
+- [x] Uji regresi kualitas audio (durasi & peak dalam rentang wajar)
+- [x] Cakupan tes terukur: **83%** (target awal 85% belum tercapai; lihat catatan)
+- [x] CI (GitHub Actions): lint + tes + build CSS
 
 ## 8. Operasional
-- [ ] Logging terstruktur (JSON) + request id
-- [ ] Metrik Prometheus (`/metrics`)
-- [ ] Pembersihan berkas lama berbasis TTL (bukan hanya jumlah)
-- [ ] Penyimpanan objek (S3/MinIO) sebagai alternatif disk
-- [ ] Healthcheck Docker + graceful shutdown
-- [ ] Batas memori model & eviction sesi ONNX saat idle
+- [x] Logging terstruktur (JSON) + request id
+- [x] Metrik Prometheus (`/metrics`)
+- [x] Pembersihan berkas lama berbasis TTL (bukan hanya jumlah)
+- [x] Penyimpanan objek (S3/MinIO) sebagai alternatif disk
+- [x] Healthcheck Docker + graceful shutdown
+- [x] Batas memori model & eviction sesi ONNX saat idle
 
 ## 9. Dokumentasi
 - [x] `README.md` — instalasi, arsitektur, API, troubleshooting
 - [x] Dokumentasi voice cloning + batasan yang jujur
 - [x] `TODO.md`
-- [ ] Dokumentasi deployment (systemd + nginx, Docker)
-- [ ] Panduan menambah engine baru (`docs/adding-engine.md`)
-- [ ] Contoh klien: `curl`, Python, JavaScript
-- [ ] Tangkapan layar UI (studio & clone, terang & gelap) di README
+- [x] Dokumentasi deployment (systemd + nginx, Docker)
+- [x] Panduan menambah engine baru (`docs/adding-engine.md`)
+- [x] Contoh klien: `curl`, Python, JavaScript
+- [x] Tangkapan layar UI (studio & clone, terang & gelap) di README
 
 ---
 
@@ -144,9 +152,9 @@ Legenda: `[x]` selesai · `[ ]` belum · `[~]` sedang dikerjakan.
 - [x] `apple-touch-icon.png` 180×180 dan `og-image.png` 1200×630
 - [x] `site.webmanifest` (installable, nama + ikon)
 - [x] Logo & nama diterapkan di header, judul halaman, footer, dan docs
-- [ ] Ikon `favicon.ico` biner untuk browser lama (sekarang SVG saja)
-- [ ] Halaman / dokumentasi brand (warna, tipografi, aturan pemakaian)
-- [ ] Varian logo dengan latar terang dan gelap sebagai berkas terpisah
+- [x] Ikon `favicon.ico` biner untuk browser lama (sekarang SVG saja)
+- [x] Halaman / dokumentasi brand (warna, tipografi, aturan pemakaian)
+- [x] Varian logo dengan latar terang dan gelap sebagai berkas terpisah
 
 ---
 

@@ -17,9 +17,13 @@ from pathlib import Path
 from typing import Any
 
 from app import audio as audio_utils
-from app.clone import CloneError, CloneStore
-from app.config import Settings, settings as default_settings
+from app import verify as audio_verify
+from app.clone import CloneStore
+from app.config import Settings
+from app.config import settings as default_settings
 from app.engines import EngineRegistry, EngineUnavailable, SynthesisError, SynthesisRequest, build_registry
+from app.normalize import detect_language, normalize_for_speech
+from app.storage import build_storage
 from app.text import chunk_text, normalize_text, summarize
 
 logger = logging.getLogger(__name__)
@@ -67,7 +71,7 @@ class AudioRecord:
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "AudioRecord":
+    def from_dict(cls, data: dict[str, Any]) -> AudioRecord:
         return cls(
             id=data["id"],
             engine=data.get("engine", ""),
@@ -109,6 +113,7 @@ class TTSService:
         self._index: dict[str, AudioRecord] = {}
         self._order: list[str] = []
         self._counter = 0
+        self.storage = build_storage(self.config)
         self._load_index()
 
     # ------------------------------------------------------------- disk store
@@ -126,7 +131,7 @@ class TTSService:
             except Exception:
                 logger.warning("ignoring unreadable history entry %s", meta_file, exc_info=True)
                 continue
-            if not self.audio_path(record.id, record.format).exists():
+            if not self.storage.exists(f"{record.id}.{record.format}"):
                 continue
             self._index[record.id] = record
             self._order.append(record.id)
@@ -134,7 +139,8 @@ class TTSService:
             logger.info("restored %d cached syntheses from %s", len(self._order), self.config.output_dir)
 
     def _persist(self, record: AudioRecord, payload: bytes, fmt: str) -> None:
-        self.audio_path(record.id, fmt).write_bytes(payload)
+        self.storage.put(f"{record.id}.{fmt}", payload)
+        # Metadata always stays local: it is small and needed to rebuild the index.
         self._meta_path(record.id).write_text(
             json.dumps(record.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8"
         )
@@ -150,11 +156,13 @@ class TTSService:
 
     def _delete_files(self, record_id: str) -> None:
         for suffix in ("wav", "mp3", "json"):
-            target = self.config.output_dir / f"{record_id}.{suffix}"
-            try:
-                target.unlink(missing_ok=True)
-            except OSError:  # pragma: no cover - defensive
-                logger.warning("could not delete %s", target, exc_info=True)
+            if suffix == "json":
+                try:
+                    (self.config.output_dir / f"{record_id}.json").unlink(missing_ok=True)
+                except OSError:  # pragma: no cover - defensive
+                    logger.warning("could not delete %s.json", record_id, exc_info=True)
+            else:
+                self.storage.delete(f"{record_id}.{suffix}")
 
     # ------------------------------------------------------------- public API
     def history(self, limit: int | None = None) -> list[AudioRecord]:
@@ -179,10 +187,10 @@ class TTSService:
         record = self._index.get(record_id)
         if record is None:
             return None
-        path = self.audio_path(record.id, record.format)
-        if not path.exists():
+        payload = self.storage.get(f"{record.id}.{record.format}")
+        if payload is None:
             return None
-        return path.read_bytes(), MIME_TYPES.get(record.format, "application/octet-stream")
+        return payload, MIME_TYPES.get(record.format, "application/octet-stream")
 
     def delete_record(self, record_id: str) -> bool:
         with self._lock:
@@ -227,6 +235,12 @@ class TTSService:
             raise SynthesisError("text is empty after normalisation")
 
         engine, voice = self._select(engine_id, voice_id)
+        # Expand numbers/dates/currency before the engine sees the text.
+        # The language comes from the TEXT, not from the voice: an Indonesian
+        # sentence read by an English voice must still use Indonesian rules.
+        if self.config.text_normalization != "off":
+            detection = detect_language(normalized, default=voice.language or "id")
+            normalized = normalize_for_speech(normalized, detection, self.config.text_normalization)
         request = SynthesisRequest(
             text=normalized,
             voice=voice,
@@ -238,6 +252,11 @@ class TTSService:
         result = engine.synthesize(request)
 
         wav_payload = audio_utils.encode_wav(result.audio, result.sample_rate)
+        if self.config.verify_output:
+            try:
+                audio_verify.verify_wav(wav_payload, text_length=len(normalized))
+            except audio_verify.AudioVerificationError as exc:
+                raise SynthesisError(f"hasil sintesis tidak valid: {exc}") from exc
         payload = wav_payload
         out_format = "wav"
         notes = list(result.notes)
@@ -297,6 +316,63 @@ class TTSService:
                 logger.warning("configured default voice '%s' is unavailable", preferred)
         return engine, engine.resolve_voice(None)
 
+    # ------------------------------------------------------------------- TTL
+    def purge_expired(self, ttl_hours: float | None = None) -> int:
+        """Delete records whose audio is older than the TTL.
+
+        The history cap only bounds *how many* clips exist; a quiet server would
+        keep them forever. This is the time-based counterpart.
+        """
+        hours = self.config.output_ttl_hours if ttl_hours is None else ttl_hours
+        if hours is None or hours <= 0:
+            return 0
+
+        cutoff = datetime.now(timezone.utc).timestamp() - hours * 3600.0
+        expired: list[str] = []
+        now = datetime.now(timezone.utc)
+
+        for record_id, record in list(self._index.items()):
+            try:
+                created = datetime.fromisoformat(record.created_at)
+            except (TypeError, ValueError):
+                created = now
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+            if created.timestamp() < cutoff:
+                expired.append(record_id)
+
+        if not expired:
+            return 0
+
+        with self._lock:
+            for record_id in expired:
+                self._index.pop(record_id, None)
+                if record_id in self._order:
+                    self._order.remove(record_id)
+        for record_id in expired:
+            self._delete_files(record_id)
+        logger.info("purged %d expired synthesis record(s) older than %.1fh", len(expired), hours)
+        return len(expired)
+
+    def evict_idle_sessions(self) -> int:
+        """Ask every engine to drop sessions that have gone cold."""
+        removed = 0
+        for engine in self.registry.all():
+            hook = getattr(engine, "evict_idle", None)
+            if callable(hook):
+                try:
+                    removed += int(hook(self.config.onnx_idle_eviction_seconds) or 0)
+                except Exception:  # pragma: no cover - engine-specific
+                    logger.warning("idle eviction failed for engine '%s'", engine.id, exc_info=True)
+        return removed
+
+    def maintenance(self) -> dict[str, int]:
+        """Run the periodic housekeeping pass (TTL purge + session eviction)."""
+        return {
+            "purged": self.purge_expired(),
+            "sessions_evicted": self.evict_idle_sessions(),
+        }
+
     # ----------------------------------------------------------------- status
     def health(self) -> dict[str, Any]:
         available = self.registry.available()
@@ -316,6 +392,10 @@ class TTSService:
             "output_dir": str(self.config.output_dir),
             "history_items": len(self._order),
             "max_text_length": self.config.max_text_length,
+            "storage": self.storage.describe(),
+            "auth_enabled": self.config.auth_enabled,
+            "rate_limit_per_minute": self.config.rate_limit_per_minute,
+            "text_normalization": self.config.text_normalization,
         }
 
     @staticmethod

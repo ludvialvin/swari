@@ -27,17 +27,19 @@ import re
 import shutil
 import threading
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 import numpy as np
 
 from app import audio as audio_utils
 from app import audio_io
-from app.config import Settings, settings as default_settings
-from app.dsp import VoiceFeatures, extract_features, features_from_dict, score_quality
+from app.config import Settings
+from app.config import settings as default_settings
+from app.dsp import VoiceFeatures, extract_features, features_from_dict, median_f0, score_quality
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +92,9 @@ class CloneSample:
     created_at: str = field(default_factory=_now)
     usable: bool = True
     warning: str | None = None
+    #: Relative contribution to training (0.1-3.0). A quiet or noisy clip can be
+    #: down-weighted instead of deleted.
+    weight: float = 1.0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -102,10 +107,11 @@ class CloneSample:
             "created_at": self.created_at,
             "usable": bool(self.usable),
             "warning": self.warning,
+            "weight": round(float(self.weight), 2),
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "CloneSample":
+    def from_dict(cls, data: dict[str, Any]) -> CloneSample:
         return cls(
             id=str(data.get("id") or new_sample_id()),
             filename=str(data.get("filename") or "sample.wav"),
@@ -116,6 +122,7 @@ class CloneSample:
             created_at=str(data.get("created_at") or _now()),
             usable=bool(data.get("usable", True)),
             warning=data.get("warning"),
+            weight=float(data.get("weight", 1.0) or 1.0),
         )
 
 
@@ -169,7 +176,7 @@ class CloneProfile:
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "CloneProfile":
+    def from_dict(cls, data: dict[str, Any]) -> CloneProfile:
         return cls(
             id=str(data["id"]),
             name=str(data.get("name") or "Tanpa nama"),
@@ -195,6 +202,38 @@ class CloneProfile:
         if self.status != STATUS_READY or not self.features:
             return None
         return features_from_dict(self.features)
+
+
+def detect_multiple_speakers(sample_pitches: list[float], tolerance_ratio: float = 0.18) -> dict[str, Any]:
+    """Heuristically decide whether the samples hold more than one speaker.
+
+    Each sample contributes one median F0. Voices of one speaker cluster tightly
+    (male/female ranges differ by roughly a factor of two), so a large spread
+    between the clusters is a strong hint of mixed speakers. This is a heuristic,
+    not a diarization model - the report says so.
+    """
+    pitches = sorted(float(p) for p in sample_pitches if p and p > 0)
+    if len(pitches) < 2:
+        return {"likely_multiple": False, "clusters": len(pitches), "spread_ratio": 1.0, "note": None}
+
+    low, high = pitches[0], pitches[-1]
+    spread = high / low if low > 0 else 1.0
+    # Count distinct clusters by grouping values within the tolerance band.
+    clusters = 1
+    anchor = pitches[0]
+    for value in pitches[1:]:
+        if value > anchor * (1.0 + tolerance_ratio):
+            clusters += 1
+            anchor = value
+    likely = clusters >= 2 and spread >= 1.35
+    note = None
+    if likely:
+        note = (
+            f"Sampel tampaknya berisi {clusters} kelompok pitch berbeda "
+            f"({low:.0f}-{high:.0f} Hz). Kloning akan terdengar campur; "
+            "pakai rekaman satu pembicara untuk hasil terbaik."
+        )
+    return {"likely_multiple": likely, "clusters": clusters, "spread_ratio": round(spread, 2), "note": note}
 
 
 class CloneStore:
@@ -299,6 +338,14 @@ class CloneStore:
             raise CloneError("Nama klon suara wajib diisi.")
         if len(cleaned) > 80:
             raise CloneError("Nama klon suara maksimum 80 karakter.")
+        if self.config.clone_max_profiles > 0:
+            existing = len(self.list_profiles())
+            if existing >= self.config.clone_max_profiles:
+                raise CloneError(
+                    f"Batas {self.config.clone_max_profiles} profil klon tercapai. "
+                    "Hapus yang tidak terpakai sebelum membuat yang baru."
+                )
+
         profile = CloneProfile(
             id=new_clone_id(),
             name=cleaned,
@@ -475,25 +522,38 @@ class CloneStore:
         try:
             rate = self.config.clone_sample_rate
             parts: list[np.ndarray] = []
+            sample_pitches: list[float] = []
             for sample in samples:
                 path = self.sample_audio_path(profile_id, sample.id)
                 decoded, decoded_rate = audio_io.decode_audio(path.read_bytes(), path.name)
                 if decoded_rate != rate:
                     decoded = audio_utils.resample_linear(decoded, decoded_rate, rate)
-                parts.append(decoded)
+                # Measure each clip so mixed speakers can be reported.
+                pitch = median_f0(decoded, rate)
+                if pitch > 0:
+                    sample_pitches.append(pitch)
+                # Weighting: repeat a clip proportionally to its weight so it counts
+                # more (or less) in the LTAS average, without resampling artefacts.
+                weight = max(0.1, min(3.0, float(sample.weight or 1.0)))
+                repeats = max(1, int(round(weight * 2)))
+                parts.extend([decoded] * repeats)
 
-            gap = np.zeros(int(rate * 0.25), dtype=np.float32)
+            # 250 ms of silence between clips keeps the LTAS from smearing across
+            # unrelated samples.
             reference = audio_utils.concatenate(parts, rate, gap_ms=250.0)
             reference = audio_utils.normalize(reference, peak=0.95)
             if reference.size == 0:
                 raise CloneError("Audio referensi kosong setelah penggabungan.")
 
             features = extract_features(reference, rate)
+            speaker_check = detect_multiple_speakers(sample_pitches)
             if not features.has_spectrum():
                 raise CloneError("Tidak cukup sinyal untuk mengukur karakter suara.")
 
             score, quality = score_quality(features, usable_seconds)
             notes = self._training_notes(features, usable_seconds, score, len(samples))
+            if speaker_check["note"]:
+                notes.append(speaker_check["note"])
 
             # Training succeeded: publish the fingerprint.
             profile.features = features.to_dict()
@@ -523,6 +583,8 @@ class CloneStore:
                     self.config.clone_timbre_strength if timbre_strength is None else timbre_strength
                 ),
                 "notes": notes,
+                "speaker_check": speaker_check,
+                "sample_weights": {sample.id: round(float(sample.weight or 1.0), 2) for sample in samples},
                 "method": (
                     "Analisis pitch (autokorelasi) + long-term average spectrum. "
                     "Konversi dilakukan dengan pergeseran pitch WSOLA dan transfer "
@@ -531,11 +593,15 @@ class CloneStore:
             }
             with self._lock:
                 self._write_json(self._report_file(profile_id), report)
+                self._append_history(profile_id, report)
                 profile = self._refresh_counts(profile)
                 self._save(profile)
             logger.info(
                 "trained clone %s: %.1fs audio, quality=%s (%.2f)",
-                profile.id, usable_seconds, quality, score,
+                profile.id,
+                usable_seconds,
+                quality,
+                score,
             )
             return profile, report
         except CloneError as exc:
@@ -553,15 +619,64 @@ class CloneStore:
                 self._save(profile)
             raise CloneError(profile.error) from exc
 
+    def _history_file(self, profile_id: str) -> Path:
+        return self.profile_dir(profile_id) / "history.json"
+
+    def _append_history(self, profile_id: str, report: dict[str, Any]) -> None:
+        """Keep a bounded log of training runs (the newest last).
+
+        Only the latest report is needed for synthesis, but seeing how quality
+        changed as samples were added is genuinely useful, so a short history is
+        kept alongside it.
+        """
+        history = self._read_json(self._history_file(profile_id), [])
+        if not isinstance(history, list):
+            history = []
+        summary = {
+            "trained_at": report.get("trained_at"),
+            "sample_count": report.get("sample_count"),
+            "usable_seconds": report.get("usable_seconds"),
+            "quality": report.get("quality"),
+            "quality_score": report.get("quality_score"),
+            "median_f0_hz": (report.get("features") or {}).get("median_f0_hz"),
+            "brightness_hz": (report.get("features") or {}).get("brightness_hz"),
+            "speaker_check": report.get("speaker_check"),
+        }
+        history.append(summary)
+        limit = max(1, self.config.clone_history_limit)
+        self._write_json(self._history_file(profile_id), history[-limit:])
+
+    def training_history(self, profile_id: str) -> list[dict[str, Any]]:
+        history = self._read_json(self._history_file(profile_id), [])
+        return history if isinstance(history, list) else []
+
+    def set_sample_weight(
+        self, profile_id: str, sample_id: str, weight: float
+    ) -> tuple[CloneProfile, list[CloneSample]]:
+        """Change how strongly one sample influences the trained voice."""
+        profile = self.get(profile_id)
+        if profile is None:
+            raise CloneError(f"Klon suara '{profile_id}' tidak ditemukan.")
+        samples = self.list_samples(profile_id)
+        target = next((sample for sample in samples if sample.id == sample_id), None)
+        if target is None:
+            raise CloneError(f"Sampel '{sample_id}' tidak ditemukan.")
+        target.weight = max(0.1, min(3.0, float(weight)))
+        with self._lock:
+            self._save_samples(profile_id, samples)
+            if profile.status == STATUS_READY:
+                profile.status = STATUS_DRAFT
+                profile.notes = ["Bobot sampel diubah; latih ulang untuk menerapkannya."]
+            self._save(profile)
+        return profile, samples
+
     @staticmethod
     def _training_notes(
         features: VoiceFeatures, usable_seconds: float, score: float, sample_count: int
     ) -> list[str]:
         notes: list[str] = []
         if usable_seconds < 8.0:
-            notes.append(
-                f"Audio latih hanya {usable_seconds:.1f}s. 10-30s memberi hasil jauh lebih stabil."
-            )
+            notes.append(f"Audio latih hanya {usable_seconds:.1f}s. 10-30s memberi hasil jauh lebih stabil.")
         if features.voiced_ratio < 0.25:
             notes.append(
                 "Porsi suara bersuara rendah; pastikan rekaman berisi ucapan, bukan musik atau derau."
@@ -616,8 +731,7 @@ class CloneStore:
         return {
             "clones_total": len(profiles),
             "clones_ready": sum(1 for profile in profiles if profile.status == STATUS_READY),
-            "clone_sample_seconds": round(
-                sum(profile.total_sample_seconds for profile in profiles), 1
-            ),
+            "clone_sample_seconds": round(sum(profile.total_sample_seconds for profile in profiles), 1),
             "clones_dir": str(self.root),
+            "max_profiles": self.config.clone_max_profiles,
         }

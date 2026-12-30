@@ -17,7 +17,8 @@ from pathlib import Path
 import numpy as np
 
 from app.audio import as_float32
-from app.config import Settings, settings as default_settings
+from app.config import Settings
+from app.config import settings as default_settings
 from app.engines.base import (
     EngineUnavailable,
     SynthesisError,

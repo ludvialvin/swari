@@ -18,7 +18,6 @@ Usage
 from __future__ import annotations
 
 import argparse
-import json
 import shutil
 import sys
 import urllib.error
@@ -56,7 +55,31 @@ CATALOG: dict[str, tuple[str, str, str, str]] = {
         "id",
         "News TTS — medium quality, 22.05 kHz, Indonesian voice",
     ),
+    # More English voices so the language has real variety (the Indonesian
+    # catalogue upstream only ships news_tts; see README for the honest note).
+    "en_US-hfc_female-medium": (
+        "en/en_US/hfc_female/medium/en_US-hfc_female-medium",
+        "63 MB",
+        "en",
+        "HFC Female — medium quality, 22.05 kHz, warmer English voice",
+    ),
+    "en_GB-alan-medium": (
+        "en/en_GB/alan/medium/en_GB-alan-medium",
+        "63 MB",
+        "en",
+        "Alan — medium quality, 22.05 kHz, British English voice",
+    ),
+    "en_US-joe-medium": (
+        "en/en_US/joe/medium/en_US-joe-medium",
+        "63 MB",
+        "en",
+        "Joe — medium quality, 22.05 kHz, male English voice",
+    ),
 }
+
+#: Indonesian voices available upstream. Only one exists; the README documents
+#: this so nobody assumes a missing download is a bug in this script.
+INDONESIAN_VOICES = ("id_ID-news_tts-medium",)
 
 DEFAULT_SELECTION = ("en_US-lessac-low", "id_ID-news_tts-medium")
 
@@ -127,7 +150,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.list:
         print("Available voices:")
         for voice_id, (_, approx, language, label) in CATALOG.items():
-            print(f"  {voice_id:26s} {language:3s} ~{approx:8s} {label}")
+            marker = " *" if voice_id in INDONESIAN_VOICES else "  "
+            print(f" {marker} {voice_id:26s} {language:3s} ~{approx:8s} {label}")
+        print("\n  * = Indonesian voice (only one exists upstream)")
         return 0
 
     if args.all:

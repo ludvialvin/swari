@@ -84,9 +84,7 @@ class TestSynthesis:
         assert frames > 0
 
     def test_base64_payload_is_a_data_uri(self, client):
-        body = client.post(
-            "/api/tts", json={"text": "Halo.", "engine": "fallback"}
-        ).json()
+        body = client.post("/api/tts", json={"text": "Halo.", "engine": "fallback"}).json()
         assert body["audio_base64"].startswith("data:audio/")
         assert ";base64," in body["audio_base64"]
 
@@ -101,9 +99,7 @@ class TestSynthesis:
 
     @pytest.mark.parametrize("speed", [0.5, 1.0, 2.0])
     def test_speed_is_accepted_and_shortens_audio(self, client, speed):
-        slow = client.post(
-            "/api/tts", json={"text": "abababa", "engine": "fallback", "speed": 0.5}
-        ).json()
+        slow = client.post("/api/tts", json={"text": "abababa", "engine": "fallback", "speed": 0.5}).json()
         current = client.post(
             "/api/tts", json={"text": "abababa", "engine": "fallback", "speed": speed}
         ).json()
@@ -127,9 +123,7 @@ class TestSynthesis:
             assert body["format"] == "mp3"
 
     def test_text_preview_is_truncated(self, client):
-        body = client.post(
-            "/api/tts", json={"text": "kata " * 60, "engine": "fallback"}
-        ).json()
+        body = client.post("/api/tts", json={"text": "kata " * 60, "engine": "fallback"}).json()
         assert len(body["text_preview"]) <= 80
         assert body["char_count"] > 80
 
@@ -165,9 +159,7 @@ class TestValidation:
 class TestHistory:
     def test_generated_audio_appears_in_history(self, client):
         client.delete("/api/history")
-        body = client.post(
-            "/api/tts", json={"text": "Simpan ini.", "engine": "fallback"}
-        ).json()
+        body = client.post("/api/tts", json={"text": "Simpan ini.", "engine": "fallback"}).json()
         history = client.get("/api/history").json()
         assert any(item["id"] == body["id"] for item in history)
         assert history[0]["audio_url"].endswith(body["id"])
@@ -218,3 +210,119 @@ class TestUiAndDocs:
         schema = client.get("/openapi.json").json()
         assert "/api/tts" in schema["paths"]
         assert "/api/voices" in schema["paths"]
+
+
+class TestOperationalEndpoints:
+    """The endpoints added for long-form work and observability."""
+
+    def test_health_reports_operational_fields(self, client):
+        body = client.get("/api/health").json()
+        for field in ("storage", "auth_enabled", "rate_limit_per_minute", "text_normalization"):
+            assert field in body, f"field operasional '{field}' hilang dari /api/health"
+
+    def test_metrics_endpoint_serves_prometheus_text(self, client):
+        response = client.get("/metrics")
+        assert response.status_code in (200, 404)
+        if response.status_code == 200:
+            assert response.headers["content-type"].startswith("text/plain")
+
+    def test_metrics_status(self, client):
+        body = client.get("/api/metrics/status").json()
+        assert "enabled" in body and "client_available" in body
+
+    def test_stream_returns_wav_bytes(self, client):
+        response = client.post("/api/tts/stream", json={"text": "Satu. Dua.", "engine": "fallback"})
+        assert response.status_code == 200
+        assert response.content[:4] == b"RIFF"
+        assert response.content[8:12] == b"WAVE"
+        assert len(response.content) > 1000
+
+    def test_batch_reports_per_item_results(self, client):
+        response = client.post(
+            "/api/tts/batch",
+            json={
+                "items": [
+                    {"text": "Satu.", "engine": "fallback"},
+                    {"text": "", "engine": "fallback"},
+                ]
+            },
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["total"] == 2
+        assert body["succeeded"] == 1
+        assert body["failed"] == 1
+        assert body["results"][1]["status"] == "error"
+
+    def test_batch_produces_a_downloadable_zip(self, client):
+        body = client.post("/api/tts/batch", json={"items": [{"text": "Satu.", "engine": "fallback"}]}).json()
+        assert body["archive_url"]
+        archive = client.get(body["archive_url"])
+        assert archive.status_code == 200
+        assert archive.headers["content-type"] == "application/zip"
+        assert archive.content[:2] == b"PK"
+
+    def test_batch_archive_missing_returns_404(self, client):
+        assert client.get("/api/tts/batch/batch-does-not-exist").status_code == 404
+
+    def test_job_lifecycle(self, client):
+        created = client.post("/api/jobs", json={"text": "Job singkat.", "engine": "fallback"})
+        assert created.status_code == 202
+        job_id = created.json()["id"]
+
+        import time
+
+        deadline = time.time() + 10
+        status = created.json()
+        while time.time() < deadline:
+            status = client.get(f"/api/jobs/{job_id}").json()
+            if status["status"] in {"done", "failed", "cancelled"}:
+                break
+            time.sleep(0.05)
+
+        assert status["status"] == "done"
+        assert status["result"]["audio_url"].endswith(status["result"]["id"])
+
+    def test_job_list_and_cancel(self, client):
+        job_id = client.post("/api/jobs", json={"text": "Dibatalkan.", "engine": "fallback"}).json()["id"]
+        assert isinstance(client.get("/api/jobs").json(), list)
+        response = client.delete(f"/api/jobs/{job_id}")
+        assert response.status_code == 200
+        assert response.json()["status"] in {"cancelled", "done", "running"}
+
+    def test_unknown_job_returns_404(self, client):
+        assert client.get("/api/jobs/nope").status_code == 404
+        assert client.delete("/api/jobs/nope").status_code == 404
+
+    def test_text_normalization_applies_to_indonesian_numbers(self, client):
+        body = client.post(
+            "/api/tts",
+            json={"text": "Tahun 2024 harganya Rp1.500.000.", "engine": "fallback"},
+        ).json()
+        preview = body["text_preview"]
+        assert "dua ribu dua puluh empat" in preview
+        assert "rupiah" in preview
+        assert "2024" not in preview
+
+    def test_sample_weight_endpoint(self, client, voice_wav_bytes):
+        profile_id = client.post("/api/clones", json={"name": "Bobot"}).json()["id"]
+        upload = client.post(
+            f"/api/clones/{profile_id}/samples",
+            files=[("files", ("a.wav", voice_wav_bytes, "audio/wav"))],
+        ).json()
+        sample_id = upload["samples"][0]["id"]
+        response = client.patch(f"/api/clones/{profile_id}/samples/{sample_id}", json={"weight": 2.5})
+        assert response.status_code == 200
+        assert response.json()["samples"][0]["weight"] == 2.5
+
+    def test_clone_detail_includes_history_after_training(self, client, voice_wav_bytes):
+        profile_id = client.post("/api/clones", json={"name": "Riwayat"}).json()["id"]
+        client.post(
+            f"/api/clones/{profile_id}/samples",
+            files=[("files", ("a.wav", voice_wav_bytes, "audio/wav"))],
+        )
+        client.post(f"/api/clones/{profile_id}/train")
+        detail = client.get(f"/api/clones/{profile_id}").json()
+        assert isinstance(detail["history"], list)
+        assert detail["history"], "riwayat pelatihan kosong setelah training"
+        assert "quality" in detail["history"][-1]

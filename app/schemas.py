@@ -48,9 +48,7 @@ class SynthesisPayload(BaseModel):
         if not stripped:
             raise ValueError("text must not be blank")
         if len(stripped) > settings.max_text_length:
-            raise ValueError(
-                f"text is too long ({len(stripped)} chars); limit is {settings.max_text_length}"
-            )
+            raise ValueError(f"text is too long ({len(stripped)} chars); limit is {settings.max_text_length}")
         return value
 
 
@@ -121,6 +119,10 @@ class HealthResponse(BaseModel):
     output_dir: str
     history_items: int
     max_text_length: int
+    storage: dict[str, str] = Field(default_factory=dict)
+    auth_enabled: bool = False
+    rate_limit_per_minute: int = 0
+    text_normalization: str = "auto"
 
 
 class ConfigResponse(BaseModel):
@@ -214,6 +216,7 @@ class CloneSampleModel(BaseModel):
     created_at: str
     usable: bool = True
     warning: str | None = None
+    weight: float = 1.0
     audio_url: str
 
 
@@ -227,6 +230,7 @@ class CloneDetailResponse(BaseModel):
     profile: CloneProfileModel
     samples: list[CloneSampleModel] = Field(default_factory=list)
     report: dict[str, Any] | None = None
+    history: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class CloneSamplesResponse(BaseModel):
@@ -249,9 +253,7 @@ class ClonePreviewPayload(BaseModel):
     """Body of ``POST /api/clones/{id}/preview``."""
 
     text: str = Field("Halo, ini contoh suara hasil kloning.", min_length=1)
-    voice: str | None = Field(
-        None, description="Voice dasar yang dipakai untuk mengucapkan teks (opsional)."
-    )
+    voice: str | None = Field(None, description="Voice dasar yang dipakai untuk mengucapkan teks (opsional).")
     speed: float = Field(1.0, ge=0.25, le=3.0)
     response_format: AudioFormat = "wav"
     include_base64: bool = False
@@ -263,7 +265,101 @@ class ClonePreviewPayload(BaseModel):
         if not stripped:
             raise ValueError("text must not be blank")
         if len(stripped) > settings.max_text_length:
-            raise ValueError(
-                f"text is too long ({len(stripped)} chars); limit is {settings.max_text_length}"
-            )
+            raise ValueError(f"text is too long ({len(stripped)} chars); limit is {settings.max_text_length}")
         return value
+
+
+# ---------------------------------------------------------------- batch + jobs
+class BatchItem(BaseModel):
+    """One utterance inside a batch request.
+
+    ``text`` is intentionally *not* validated here: a batch should report a
+    per-index error for a bad item instead of rejecting the whole request, so
+    validation happens while the items are processed.
+    """
+
+    text: str = Field("", description="Teks untuk item ini; kosong akan dilaporkan gagal.")
+    voice: str | None = None
+    engine: str | None = None
+    speed: float = Field(1.0, ge=0.25, le=3.0)
+    volume: float = Field(1.0, ge=0.1, le=2.0)
+    speaker: str | None = None
+
+
+class BatchPayload(BaseModel):
+    """Body of ``POST /api/tts/batch``."""
+
+    items: list[BatchItem] = Field(..., min_length=1)
+    response_format: AudioFormat = "wav"
+
+    @field_validator("items")
+    @classmethod
+    def _limit_items(cls, value: list[BatchItem]) -> list[BatchItem]:
+        if len(value) > settings.batch_max_items:
+            raise ValueError(f"too many items ({len(value)}); limit is {settings.batch_max_items}")
+        return value
+
+
+class BatchItemResult(BaseModel):
+    index: int
+    status: Literal["ok", "error"]
+    id: str | None = None
+    text_preview: str = ""
+    duration_seconds: float = 0.0
+    size_bytes: int = 0
+    download_url: str | None = None
+    error: str | None = None
+
+
+class BatchResponse(BaseModel):
+    batch_id: str
+    total: int
+    succeeded: int
+    failed: int
+    format: AudioFormat
+    archive_url: str | None = None
+    results: list[BatchItemResult] = Field(default_factory=list)
+
+
+class JobSubmitPayload(BaseModel):
+    """Body of ``POST /api/jobs``."""
+
+    text: str = Field(..., min_length=1)
+    voice: str | None = None
+    engine: str | None = None
+    speed: float = Field(1.0, ge=0.25, le=3.0)
+    volume: float = Field(1.0, ge=0.1, le=2.0)
+    speaker: str | None = None
+    response_format: AudioFormat = "wav"
+
+    @field_validator("text")
+    @classmethod
+    def _job_text(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("text must not be blank")
+        # Jobs exist for long text, but still need a ceiling to bound memory.
+        hard_limit = max(settings.max_text_length, 200_000)
+        if len(stripped) > hard_limit:
+            raise ValueError(f"text is too long ({len(stripped)} chars); limit is {hard_limit}")
+        return value
+
+
+class JobModel(BaseModel):
+    id: str
+    kind: str
+    status: str
+    progress: float = 0.0
+    message: str = ""
+    created_at: str
+    started_at: str | None = None
+    finished_at: str | None = None
+    result: dict[str, Any] | None = None
+    error: str | None = None
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+class CloneSampleWeightPayload(BaseModel):
+    """Body of ``PATCH /api/clones/{id}/samples/{sample_id}``."""
+
+    weight: float = Field(..., ge=0.1, le=3.0, description="Bobot relatif sampel saat pelatihan.")

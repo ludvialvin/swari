@@ -125,11 +125,25 @@ def transcode_with_ffmpeg(wav_payload: bytes, target_format: str) -> bytes:
     binary = ffmpeg_path()
     if binary is None:
         raise RuntimeError("ffmpeg is not installed; only 'wav' output is available")
-    codecs = {"mp3": ["-codec:a", "libmp3lame", "-qscale:a", "4"], "ogg": ["-codec:a", "libvorbis", "-qscale:a", "5"]}
+    codecs = {
+        "mp3": ["-codec:a", "libmp3lame", "-qscale:a", "4"],
+        "ogg": ["-codec:a", "libvorbis", "-qscale:a", "5"],
+    }
     if target_format not in codecs:
         raise RuntimeError(f"unsupported target format: {target_format}")
     process = subprocess.run(
-        [binary, "-hide_banner", "-loglevel", "error", "-i", "pipe:0", "-f", target_format, *codecs[target_format], "pipe:1"],
+        [
+            binary,
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+            "pipe:0",
+            "-f",
+            target_format,
+            *codecs[target_format],
+            "pipe:1",
+        ],
         input=wav_payload,
         capture_output=True,
         check=False,

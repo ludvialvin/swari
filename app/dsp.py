@@ -303,7 +303,9 @@ def time_stretch(samples: np.ndarray, sample_rate: int, factor: float) -> np.nda
         if previous is not None and search_radius > 0:
             best_offset = 0
             best_score = -np.inf
-            expected = array[last_input_position + synthesis_hop : last_input_position + synthesis_hop + overlap_length]
+            expected = array[
+                last_input_position + synthesis_hop : last_input_position + synthesis_hop + overlap_length
+            ]
             expected_norm = float(np.linalg.norm(expected)) + 1e-9
             if expected.size == overlap_length:
                 for offset in range(-search_radius, search_radius + 1, 4):
@@ -313,7 +315,9 @@ def time_stretch(samples: np.ndarray, sample_rate: int, factor: float) -> np.nda
                     if abs(candidate_index - last_input_position) > max_step:
                         continue
                     candidate = array[candidate_index : candidate_index + overlap_length].astype(np.float64)
-                    score = float(np.dot(candidate, expected)) / (float(np.linalg.norm(candidate)) * expected_norm + 1e-9)
+                    score = float(np.dot(candidate, expected)) / (
+                        float(np.linalg.norm(candidate)) * expected_norm + 1e-9
+                    )
                     if score > best_score:
                         best_score = score
                         best_offset = offset
@@ -471,12 +475,7 @@ def score_quality(features: VoiceFeatures, total_seconds: float) -> tuple[float,
         consistency = 0.0
     level_score = 1.0 if features.rms_dbfs > -35.0 else max(0.0, (features.rms_dbfs + 55.0) / 20.0)
 
-    score = (
-        0.40 * duration_score
-        + 0.25 * voiced_score
-        + 0.20 * consistency
-        + 0.15 * level_score
-    )
+    score = 0.40 * duration_score + 0.25 * voiced_score + 0.20 * consistency + 0.15 * level_score
     score = float(np.clip(score, 0.0, 1.0))
     if score < 0.35:
         label = "insufficient"
@@ -549,7 +548,7 @@ def convert_voice(
 
 def features_from_dict(data: dict[str, Any]) -> VoiceFeatures:
     """Rebuild a :class:`VoiceFeatures` from stored JSON."""
-    known = {field_name for field_name in VoiceFeatures.__dataclass_fields__}
+    known = set(VoiceFeatures.__dataclass_fields__)
     payload = {key: value for key, value in (data or {}).items() if key in known}
     payload.setdefault("ltas_freqs", [])
     payload.setdefault("ltas_db", [])

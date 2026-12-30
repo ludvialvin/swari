@@ -137,16 +137,69 @@
 
           <!-- Input teks -->
           <div class="rounded-3xl border border-slate-200 bg-white p-5 shadow-xl shadow-slate-900/5 backdrop-blur sm:p-6 dark:border-white/10 dark:bg-white/[0.03] dark:shadow-2xl dark:shadow-black/30">
-            <div class="mb-3 flex items-center justify-between">
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
               <label for="text-input" class="text-sm font-medium text-slate-700 dark:text-slate-200">Teks</label>
-              <span class="text-xs tabular-nums text-slate-600 dark:text-slate-400">
-                <span id="char-count">0</span> / <span id="max-chars">5000</span>
-              </span>
+              <div class="flex items-center gap-3">
+                <button id="ssml-toggle" type="button" aria-pressed="false" aria-controls="ssml-panel"
+                  class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/40 dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white">
+                  <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M17.25 6.75 22.5 12l-5.25 5.25m-10.5 0L1.5 12l5.25-5.25m7.5-3-4.5 16.5" />
+                  </svg>
+                  SSML sederhana
+                </button>
+                <span class="text-xs tabular-nums text-slate-600 dark:text-slate-400">
+                  <span id="char-count">0</span> / <span id="max-chars">5000</span>
+                </span>
+              </div>
             </div>
 
             <textarea id="text-input" rows="6" spellcheck="false"
+              aria-describedby="ssml-hint"
               class="w-full resize-y rounded-2xl border border-slate-300 bg-slate-50 p-4 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/20 dark:border-white/10 dark:bg-slate-950/60 dark:text-slate-100 dark:placeholder:text-slate-600 dark:focus:border-violet-400/60 dark:focus:ring-violet-500/30"
               placeholder="Tulis atau tempel teks di sini, lalu tekan Generate.&#10;Contoh: Selamat pagi! Ini adalah aplikasi text-to-speech sederhana yang dibangun dengan FastAPI dan ONNX Runtime."></textarea>
+
+            <!-- Mode SSML sederhana: toolbar sisip tag, validasi, dan pratinjau teks bersih -->
+            <div id="ssml-panel" class="mt-3 hidden rounded-2xl border border-violet-200 bg-violet-50/70 p-3 dark:border-violet-400/20 dark:bg-violet-500/10">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <p class="flex items-center gap-1.5 text-[11px] font-medium text-violet-800 dark:text-violet-200">
+                  <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 0 1 1.063.852l-.708 2.836a.75.75 0 0 0 1.063.853l.041-.021M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9-3.75h.008v.008H12V8.25Z" />
+                  </svg>
+                  Sisipkan
+                </p>
+                <p class="text-[11px] text-violet-700/80 dark:text-violet-200/70">Jeda dan penekanan disederhanakan pada versi ini.</p>
+              </div>
+
+              <div id="ssml-toolbar" class="mt-2 flex flex-wrap gap-1.5">
+                <button type="button" data-ssml-insert='<break time="500ms"/>' data-ssml-label="Jeda 500 ms"
+                  class="ssml-insert-btn rounded-lg border border-violet-300 bg-white px-2 py-1 text-[11px] text-violet-800 transition hover:bg-violet-100 focus:outline-none focus:ring-2 focus:ring-violet-500/40 dark:border-violet-400/30 dark:bg-white/10 dark:text-violet-100 dark:hover:bg-white/20">Jeda 0,5 dtk</button>
+                <button type="button" data-ssml-insert='<break time="1s"/>' data-ssml-label="Jeda 1 detik"
+                  class="ssml-insert-btn rounded-lg border border-violet-300 bg-white px-2 py-1 text-[11px] text-violet-800 transition hover:bg-violet-100 focus:outline-none focus:ring-2 focus:ring-violet-500/40 dark:border-violet-400/30 dark:bg-white/10 dark:text-violet-100 dark:hover:bg-white/20">Jeda 1 dtk</button>
+                <button type="button" data-ssml-insert='<emphasis level="strong">teks</emphasis>' data-ssml-label="Penekanan"
+                  class="ssml-insert-btn rounded-lg border border-violet-300 bg-white px-2 py-1 text-[11px] text-violet-800 transition hover:bg-violet-100 focus:outline-none focus:ring-2 focus:ring-violet-500/40 dark:border-violet-400/30 dark:bg-white/10 dark:text-violet-100 dark:hover:bg-white/20">Penekanan</button>
+                <button type="button" data-ssml-insert='<prosody rate="slow">teks</prosody>' data-ssml-label="Prosody lambat"
+                  class="ssml-insert-btn rounded-lg border border-violet-300 bg-white px-2 py-1 text-[11px] text-violet-800 transition hover:bg-violet-100 focus:outline-none focus:ring-2 focus:ring-violet-500/40 dark:border-violet-400/30 dark:bg-white/10 dark:text-violet-100 dark:hover:bg-white/20">Prosody lambat</button>
+                <button type="button" data-ssml-insert='<say-as interpret-as="characters">ABC</say-as>' data-ssml-label="Eja karakter"
+                  class="ssml-insert-btn rounded-lg border border-violet-300 bg-white px-2 py-1 text-[11px] text-violet-800 transition hover:bg-violet-100 focus:outline-none focus:ring-2 focus:ring-violet-500/40 dark:border-violet-400/30 dark:bg-white/10 dark:text-violet-100 dark:hover:bg-white/20">Eja karakter</button>
+              </div>
+
+              <p id="ssml-status" class="mt-2 hidden rounded-lg border px-2 py-1.5 text-[11px]" role="status"></p>
+
+              <div class="mt-2">
+                <p id="ssml-preview-label" class="text-[11px] font-medium text-violet-800 dark:text-violet-200">Pratinjau teks bersih</p>
+                <pre id="ssml-preview" aria-labelledby="ssml-preview-label"
+                  class="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-violet-200 bg-white/80 p-2 text-[11px] leading-relaxed text-slate-700 dark:border-violet-400/20 dark:bg-slate-950/50 dark:text-slate-200"></pre>
+              </div>
+
+              <p id="ssml-hint" class="mt-2 text-[11px] text-violet-700/80 dark:text-violet-200/70">
+                Tag yang didukung: <code class="rounded bg-violet-200/60 px-1 dark:bg-white/10">&lt;break&gt;</code>,
+                <code class="rounded bg-violet-200/60 px-1 dark:bg-white/10">&lt;emphasis&gt;</code>,
+                <code class="rounded bg-violet-200/60 px-1 dark:bg-white/10">&lt;prosody rate&gt;</code>,
+                <code class="rounded bg-violet-200/60 px-1 dark:bg-white/10">&lt;say-as&gt;</code>.
+                Backend hanya menerima teks biasa, sehingga jeda &amp; penekanan didekati dengan tanda baca dan
+                kecepatan global.
+              </p>
+            </div>
 
             <div class="mt-3 flex flex-wrap items-center gap-2">
               <span class="text-xs text-slate-600 dark:text-slate-400">Contoh:</span>
@@ -247,6 +300,16 @@
             </div>
 
             <div id="result-content" class="hidden">
+              <!-- Bentuk gelombang: kanvas digambar ulang saat ukuran/tema berubah. -->
+              <div id="result-wave-wrap" class="relative mt-4 hidden">
+                <canvas id="result-wave" class="h-20 w-full cursor-pointer rounded-xl border border-slate-200 bg-slate-50 dark:border-white/10 dark:bg-slate-950/60"
+                  role="img" aria-label="Bentuk gelombang audio hasil sintesis. Klik untuk melompat ke posisi tertentu."
+                  tabindex="0"></canvas>
+                <div id="result-wave-cursor" aria-hidden="true"
+                  class="pointer-events-none absolute inset-y-0 left-0 w-0.5 bg-fuchsia-500 opacity-0 dark:bg-fuchsia-300"></div>
+                <p id="result-wave-hint" class="mt-1 text-[11px] text-slate-600 dark:text-slate-400">Klik gelombang untuk melompat ke bagian tertentu.</p>
+              </div>
+
               <audio id="audio-player" controls preload="none" class="mt-4 w-full"></audio>
 
               <dl class="mt-4 grid grid-cols-2 gap-3 text-xs">
@@ -277,6 +340,114 @@
                 </svg>
                 Unduh audio
               </a>
+            </div>
+          </div>
+
+          <!-- Perbandingan A/B: dua suara, satu teks -->
+          <div class="rounded-3xl border border-slate-200 bg-white shadow-xl shadow-slate-900/5 backdrop-blur dark:border-white/10 dark:bg-white/[0.03] dark:shadow-2xl dark:shadow-black/30">
+            <button id="ab-toggle" type="button" aria-expanded="false" aria-controls="ab-panel"
+              class="flex w-full items-center justify-between gap-2 rounded-3xl p-5 text-left transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-violet-500/40 dark:hover:bg-white/5">
+              <span class="flex items-center gap-2">
+                <svg class="h-4 w-4 text-violet-600 dark:text-violet-300" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21 3 16.5m0 0L7.5 12M3 16.5h13.5m0-9L21 3m0 12-4.5-4.5M21 15H7.5" />
+                </svg>
+                <span class="text-sm font-semibold text-slate-700 dark:text-slate-200">Bandingkan (A/B)</span>
+              </span>
+              <svg id="ab-chevron" class="h-4 w-4 shrink-0 text-slate-500 transition-transform dark:text-slate-400" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" />
+              </svg>
+            </button>
+
+            <div id="ab-panel" class="hidden border-t border-slate-200 p-5 dark:border-white/10">
+              <p class="text-xs text-slate-600 dark:text-slate-400">
+                Bandingkan dua suara dengan teks yang sama &mdash; misalnya suara hasil clone dengan suara aslinya.
+              </p>
+
+              <div class="mt-3">
+                <label for="ab-text" class="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-200">Teks bersama</label>
+                <textarea id="ab-text" rows="2" maxlength="500" spellcheck="false"
+                  class="w-full resize-y rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/20 dark:border-white/10 dark:bg-slate-950/60 dark:text-slate-100 dark:placeholder:text-slate-600 dark:focus:border-violet-400/60 dark:focus:ring-violet-500/30"
+                  placeholder="Halo, ini adalah perbandingan dua suara."></textarea>
+                <button id="ab-text-from-main" type="button"
+                  class="mt-1.5 rounded-lg border border-slate-200 px-2 py-1 text-[11px] text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/40 dark:border-white/10 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white">
+                  Ambil dari teks utama
+                </button>
+              </div>
+
+              <div class="mt-4 grid gap-3 sm:grid-cols-2">
+                <!-- Slot A -->
+                <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 dark:border-white/10 dark:bg-white/[0.02]">
+                  <div class="flex items-center justify-between gap-2">
+                    <h3 class="text-xs font-semibold text-slate-700 dark:text-slate-200">A</h3>
+                    <button id="ab-generate-a" type="button"
+                      class="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2.5 py-1 text-[11px] font-medium text-white shadow-sm shadow-violet-500/25 transition hover:from-violet-500 hover:to-fuchsia-500 focus:outline-none focus:ring-2 focus:ring-violet-400/60 disabled:cursor-not-allowed disabled:opacity-60">
+                      <svg id="ab-spinner-a" class="hidden h-3 w-3 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V0C5.373 0 0 5.373 0 12h4Z"></path>
+                      </svg>
+                      <span id="ab-label-a">Hasilkan</span>
+                    </button>
+                  </div>
+                  <label for="ab-voice-a" class="sr-only">Suara slot A</label>
+                  <select id="ab-voice-a"
+                    class="mt-2 w-full appearance-none rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-[11px] text-slate-900 focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/20 dark:border-white/10 dark:bg-slate-950/60 dark:text-slate-100 dark:focus:border-violet-400/60 dark:focus:ring-violet-500/30">
+                    <option value="">Memuat suara&hellip;</option>
+                  </select>
+                  <div id="ab-result-a" class="mt-2 hidden">
+                    <div class="relative">
+                      <canvas id="ab-wave-a" class="h-12 w-full cursor-pointer rounded-lg border border-slate-200 bg-white dark:border-white/10 dark:bg-slate-950/60"
+                        role="img" aria-label="Bentuk gelombang suara slot A. Klik untuk melompat ke posisi tertentu." tabindex="0"></canvas>
+                      <div id="ab-cursor-a" aria-hidden="true"
+                        class="pointer-events-none absolute inset-y-0 left-0 w-0.5 bg-fuchsia-500 opacity-0 dark:bg-fuchsia-300"></div>
+                    </div>
+                    <audio id="ab-player-a" controls preload="none" class="mt-2 w-full"></audio>
+                    <p id="ab-meta-a" class="mt-1 truncate text-[11px] text-slate-600 dark:text-slate-400"></p>
+                  </div>
+                  <p id="ab-empty-a" class="mt-2 text-[11px] text-slate-600 dark:text-slate-400">Belum ada hasil.</p>
+                </div>
+
+                <!-- Slot B -->
+                <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 dark:border-white/10 dark:bg-white/[0.02]">
+                  <div class="flex items-center justify-between gap-2">
+                    <h3 class="text-xs font-semibold text-slate-700 dark:text-slate-200">B</h3>
+                    <button id="ab-generate-b" type="button"
+                      class="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2.5 py-1 text-[11px] font-medium text-white shadow-sm shadow-violet-500/25 transition hover:from-violet-500 hover:to-fuchsia-500 focus:outline-none focus:ring-2 focus:ring-violet-400/60 disabled:cursor-not-allowed disabled:opacity-60">
+                      <svg id="ab-spinner-b" class="hidden h-3 w-3 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V0C5.373 0 0 5.373 0 12h4Z"></path>
+                      </svg>
+                      <span id="ab-label-b">Hasilkan</span>
+                    </button>
+                  </div>
+                  <label for="ab-voice-b" class="sr-only">Suara slot B</label>
+                  <select id="ab-voice-b"
+                    class="mt-2 w-full appearance-none rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-[11px] text-slate-900 focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/20 dark:border-white/10 dark:bg-slate-950/60 dark:text-slate-100 dark:focus:border-violet-400/60 dark:focus:ring-violet-500/30">
+                    <option value="">Memuat suara&hellip;</option>
+                  </select>
+                  <div id="ab-result-b" class="mt-2 hidden">
+                    <div class="relative">
+                      <canvas id="ab-wave-b" class="h-12 w-full cursor-pointer rounded-lg border border-slate-200 bg-white dark:border-white/10 dark:bg-slate-950/60"
+                        role="img" aria-label="Bentuk gelombang suara slot B. Klik untuk melompat ke posisi tertentu." tabindex="0"></canvas>
+                      <div id="ab-cursor-b" aria-hidden="true"
+                        class="pointer-events-none absolute inset-y-0 left-0 w-0.5 bg-fuchsia-500 opacity-0 dark:bg-fuchsia-300"></div>
+                    </div>
+                    <audio id="ab-player-b" controls preload="none" class="mt-2 w-full"></audio>
+                    <p id="ab-meta-b" class="mt-1 truncate text-[11px] text-slate-600 dark:text-slate-400"></p>
+                  </div>
+                  <p id="ab-empty-b" class="mt-2 text-[11px] text-slate-600 dark:text-slate-400">Belum ada hasil.</p>
+                </div>
+              </div>
+
+              <div class="mt-3 flex flex-wrap items-center gap-2">
+                <button id="ab-play-both" type="button" disabled
+                  class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/40 disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10 dark:hover:text-white">
+                  <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.14v13.72L19 12 8 5.14Z"/></svg>
+                  Putar berdua
+                </button>
+                <span id="ab-status" class="text-[11px] text-slate-600 dark:text-slate-400" role="status"></span>
+              </div>
+
+              <p id="ab-error" class="mt-2 hidden rounded-lg border border-rose-300 bg-rose-50 px-2 py-1.5 text-[11px] text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200" role="alert"></p>
             </div>
           </div>
 
@@ -473,7 +644,48 @@
                   <div id="detail-report-fill" class="h-full rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-500 transition-all" style="width: 0%"></div>
                 </div>
                 <dl id="detail-report-features" class="mt-3 grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-3"></dl>
+
+                <!-- Spektrum LTAS: kanvas digambar ulang saat tema/ukuran berubah -->
+                <div id="detail-spectrum" class="mt-3 hidden">
+                  <p id="detail-spectrum-label" class="text-[11px] font-medium text-violet-800 dark:text-violet-200">Spektrum suara (LTAS)</p>
+                  <canvas id="detail-spectrum-canvas"
+                    class="mt-1 h-32 w-full rounded-lg border border-violet-200 bg-white/80 sm:h-40 dark:border-violet-400/20 dark:bg-slate-950/50"
+                    role="img" aria-label="Grafik spektrum jangka panjang (LTAS): sumbu horizontal frekuensi 80 sampai 8000 Hz skala logaritmik, sumbu vertikal desibel relatif."></canvas>
+                  <p class="mt-1 text-[11px] text-violet-700/80 dark:text-violet-200/70">
+                    Sumbu mendatar: frekuensi (Hz, logaritmik) &middot; sumbu tegak: dB relatif terhadap rata-rata.
+                  </p>
+                </div>
+
+                <p id="detail-speaker-warning" class="mt-3 hidden rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-200" role="alert"></p>
+
                 <ul id="detail-report-notes" class="mt-3 flex flex-col gap-1 text-[11px] text-violet-800 dark:text-violet-200"></ul>
+              </div>
+
+              <!-- Riwayat pelatihan -->
+              <div id="detail-history" class="mt-5 hidden">
+                <h3 class="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  <svg class="h-4 w-4 text-violet-600 dark:text-violet-300" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
+                  </svg>
+                  Riwayat pelatihan
+                </h3>
+                <div class="mt-2 overflow-x-auto rounded-xl border border-slate-200 dark:border-white/10">
+                  <table class="w-full min-w-[34rem] text-left text-[11px]">
+                    <caption class="sr-only">Riwayat pelatihan suara clone ini, terbaru di bawah.</caption>
+                    <thead class="bg-slate-100 text-slate-600 dark:bg-white/5 dark:text-slate-300">
+                      <tr>
+                        <th scope="col" class="px-2 py-1.5 font-medium">Waktu</th>
+                        <th scope="col" class="px-2 py-1.5 font-medium">Sampel</th>
+                        <th scope="col" class="px-2 py-1.5 font-medium">Durasi bahan</th>
+                        <th scope="col" class="px-2 py-1.5 font-medium">Kualitas</th>
+                        <th scope="col" class="px-2 py-1.5 font-medium">F0 median</th>
+                        <th scope="col" class="px-2 py-1.5 font-medium">Kecerahan</th>
+                        <th scope="col" class="px-2 py-1.5 font-medium">Cek pembicara</th>
+                      </tr>
+                    </thead>
+                    <tbody id="detail-history-body" class="divide-y divide-slate-200 dark:divide-white/10"></tbody>
+                  </table>
+                </div>
               </div>
 
               <!-- Unggah sampel -->
@@ -564,6 +776,9 @@
     </footer>
   </div>
 
+  <script src="/static/ssml.js" defer></script>
+  <script src="/static/viz.js" defer></script>
+  <script src="/static/ui-extra.js" defer></script>
   <script src="/static/app.js" defer></script>
   <script src="/static/clone.js" defer></script>
 </body>

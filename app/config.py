@@ -88,10 +88,49 @@ class Settings:
     clone_timbre_strength: float = _env_float("TTS_CLONE_TIMBRE_STRENGTH", 1.0)
     #: Default language tag applied to new profiles (used to pick a base voice).
     clone_default_language: str = os.getenv("TTS_CLONE_LANGUAGE", "id").strip().lower()
+    #: Cap on stored clone profiles; 0 means unlimited.
+    clone_max_profiles: int = _env_int("TTS_CLONE_MAX_PROFILES", 50)
+    #: How many training runs to keep per profile.
+    clone_history_limit: int = _env_int("TTS_CLONE_HISTORY_LIMIT", 10)
 
-    cors_origins: list[str] = field(
-        default_factory=lambda: _env_list("TTS_CORS_ORIGINS", ["*"])
+    # ------------------------------------------------------- access control
+    #: When set, every /api/* call must present this key (header X-API-Key).
+    api_key: str = os.getenv("TTS_API_KEY", "").strip()
+    #: Requests per window per client; 0 disables rate limiting.
+    rate_limit_per_minute: int = _env_int("TTS_RATE_LIMIT_PER_MINUTE", 120)
+    #: Extra headroom above the steady rate, in requests.
+    rate_limit_burst: int = _env_int("TTS_RATE_LIMIT_BURST", 0)
+
+    # -------------------------------------------------------------- operations
+    #: "text" (human) or "json" (one object per line, for log shippers).
+    log_format: str = os.getenv("TTS_LOG_FORMAT", "text").strip().lower()
+    #: Expose Prometheus metrics at /metrics. 0 disables the endpoint.
+    metrics_enabled: bool = _env_bool("TTS_METRICS", True)
+    #: Delete generated audio older than this many hours; 0 disables TTL cleanup.
+    output_ttl_hours: float = _env_float("TTS_OUTPUT_TTL_HOURS", 24.0)
+    #: How often the background sweeper runs, in seconds.
+    cleanup_interval_seconds: float = _env_float("TTS_CLEANUP_INTERVAL_SECONDS", 900.0)
+    #: Drop cached ONNX sessions not used for this many seconds; 0 disables.
+    onnx_idle_eviction_seconds: float = _env_float("TTS_ONNX_IDLE_EVICTION_SECONDS", 1800.0)
+    #: Provider preference for onnxruntime, comma separated (e.g. cuda,cpu).
+    onnx_providers: list[str] = field(
+        default_factory=lambda: _env_list("TTS_ONNX_PROVIDERS", ["CPUExecutionProvider"])
     )
+
+    # ------------------------------------------------------------------- jobs
+    #: Upper bound on concurrent background jobs.
+    job_max_concurrent: int = _env_int("TTS_JOB_MAX_CONCURRENT", 2)
+    #: Finished jobs are forgotten after this many seconds.
+    job_retention_seconds: float = _env_float("TTS_JOB_RETENTION_SECONDS", 3600.0)
+    #: Text longer than this (characters) must go through POST /api/jobs.
+    batch_max_items: int = _env_int("TTS_BATCH_MAX_ITEMS", 20)
+
+    #: Text normalisation mode: "auto" (per language), "off", or "id"/"en".
+    text_normalization: str = os.getenv("TTS_TEXT_NORMALIZATION", "auto").strip().lower()
+    #: Reject renders that come out silent or truncated instead of serving them.
+    verify_output: bool = _env_bool("TTS_VERIFY_OUTPUT", True)
+
+    cors_origins: list[str] = field(default_factory=lambda: _env_list("TTS_CORS_ORIGINS", ["*"]))
     enable_docs: bool = _env_bool("TTS_ENABLE_DOCS", True)
     log_level: str = os.getenv("TTS_LOG_LEVEL", "INFO").strip().upper()
 
@@ -103,6 +142,15 @@ class Settings:
     @property
     def clone_max_upload_bytes(self) -> int:
         return int(self.clone_max_upload_mb * 1024 * 1024)
+
+    @property
+    def rate_limit_burst_effective(self) -> int:
+        """Burst defaults to the steady rate, i.e. one window's worth of tokens."""
+        return self.rate_limit_burst if self.rate_limit_burst > 0 else self.rate_limit_per_minute
+
+    @property
+    def auth_enabled(self) -> bool:
+        return bool(self.api_key)
 
 
 settings = Settings()

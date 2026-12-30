@@ -15,8 +15,38 @@
     color-scheme: dark;
   }
 
+  /*
+   * Warna visualisasi (gelombang audio & spektrum). Disimpan sebagai tiga
+   * kanal RGB supaya canvas bisa menambahkan alpha sendiri lewat
+   * getComputedStyle -> "rgb(r g b / a)". Nilai ini mengikuti tema.
+   */
+  :root {
+    --viz-grid: 203 213 225;
+    --viz-axis: 100 116 139;
+    --viz-bar: 148 163 184;
+    --viz-bar-strong: 139 92 246;
+    --viz-area: 139 92 246;
+    --viz-line: 109 40 217;
+    --viz-playhead: 217 70 239;
+  }
+
+  html.dark {
+    --viz-grid: 51 65 85;
+    --viz-axis: 148 163 184;
+    --viz-bar: 71 85 105;
+    --viz-bar-strong: 167 139 250;
+    --viz-area: 167 139 250;
+    --viz-line: 233 213 255;
+    --viz-playhead: 240 171 252;
+  }
+
   body {
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  /* Canvas di dalam flex/grid tidak boleh memakai tinggi intrinsik 150px. */
+  canvas {
+    display: block;
   }
 
   /* Konsisten di semua browser untuk slider rentang. */

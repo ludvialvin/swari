@@ -9,7 +9,8 @@ has neither a downloaded model nor a system speech synthesiser.
 from __future__ import annotations
 
 import logging
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 from app.config import ENGINE_PRIORITY, Settings, settings
 from app.engines.base import (
@@ -136,6 +137,13 @@ def build_registry(config: Settings | None = None, clone_store: Any | None = Non
         registry.register(EspeakEngine(config))
     except Exception:  # pragma: no cover - optional dependency
         logger.warning("espeak engine unavailable", exc_info=True)
+
+    try:
+        from app.engines.pyttsx3_engine import Pyttsx3Engine
+
+        registry.register(Pyttsx3Engine(config))
+    except Exception:  # pragma: no cover - optional dependency
+        logger.warning("pyttsx3 engine unavailable", exc_info=True)
 
     try:
         from app.engines.clone import VoiceCloneEngine
