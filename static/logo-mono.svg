@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Swari">
+  <title>Swari</title>
+  <!--
+    Monochrome variant of the mark for places that cannot take the gradient:
+    the bars use currentColor so the icon inherits the surrounding text colour.
+    Used for the footer mark and for print / single-colour contexts.
+  -->
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="none"
+        stroke="currentColor" stroke-width="4" stroke-opacity="0.35"/>
+  <rect x="15" y="19" width="14" height="26" rx="7" fill="currentColor"/>
+  <rect x="35" y="26" width="14" height="12" rx="6" fill="currentColor" fill-opacity="0.55"/>
+</svg>

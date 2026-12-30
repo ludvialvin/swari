@@ -1,0 +1,28 @@
+# Local environment
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Generated audio + model weights (large, reproducible via scripts/)
+outputs/
+clones/
+models/*.onnx
+models/*.onnx.json
+models/*.part
+
+# Node tooling used only to compile Tailwind
+node_modules/
+static/node_modules/
+static/package-lock.json
+
+# OS / editor noise
+.DS_Store
+.env
+.idea/
+.vscode/

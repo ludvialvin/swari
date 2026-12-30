@@ -1,0 +1,94 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    scrollbar-gutter: stable;
+    /* Kontrol bawaan (pemutar audio, input file) mengikuti tema. */
+    color-scheme: light;
+  }
+
+  /* Tema gelap aktif lewat kelas `dark` pada <html> (darkMode: "class"). */
+  html.dark {
+    color-scheme: dark;
+  }
+
+  body {
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  /* Konsisten di semua browser untuk slider rentang. */
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 1rem;
+    width: 1rem;
+    border-radius: 9999px;
+    background: #8b5cf6;
+    border: 2px solid #ffffff;
+    box-shadow: 0 0 0 3px rgb(139 92 246 / 0.2);
+    cursor: pointer;
+    transition: transform 0.15s ease;
+  }
+
+  html.dark input[type="range"]::-webkit-slider-thumb {
+    border-color: #0f172a;
+  }
+
+  input[type="range"]::-webkit-slider-thumb:hover {
+    transform: scale(1.15);
+  }
+
+  input[type="range"]::-moz-range-thumb {
+    height: 1rem;
+    width: 1rem;
+    border-radius: 9999px;
+    background: #8b5cf6;
+    border: 2px solid #ffffff;
+    cursor: pointer;
+  }
+
+  html.dark input[type="range"]::-moz-range-thumb {
+    border-color: #0f172a;
+  }
+
+  /* Pemutar audio: warna kontrol ditentukan oleh `color-scheme` di atas. */
+  audio {
+    height: 40px;
+  }
+
+  /* Scrollbar tipis, menyesuaikan tema terang/gelap. */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: rgb(100 116 139 / 0.3);
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgb(100 116 139 / 0.5);
+  }
+
+  html.dark ::-webkit-scrollbar-thumb {
+    background: rgb(148 163 184 / 0.25);
+  }
+
+  html.dark ::-webkit-scrollbar-thumb:hover {
+    background: rgb(148 163 184 / 0.4);
+  }
+
+  /* Fokus terlihat jelas di kedua tema. */
+  :focus-visible {
+    outline: 2px solid rgb(139 92 246 / 0.6);
+    outline-offset: 2px;
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "tts-studio-static",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Tailwind CSS build for the TTS Studio UI (CSS is pre-compiled; this only re-runs on UI changes).",
+  "scripts": {
+    "build": "tailwindcss -c tailwind.config.js -i input.css -o tailwind.css --minify",
+    "watch": "tailwindcss -c tailwind.config.js -i input.css -o tailwind.css --watch"
+  },
+  "devDependencies": {
+    "tailwindcss": "^3.4.17"
+  }
+}

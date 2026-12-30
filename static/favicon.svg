@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Swari">
+  <title>Swari</title>
+  <defs>
+    <linearGradient id="swariGradient" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8b5cf6"/>
+      <stop offset="1" stop-color="#d946ef"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded tile with the brand gradient (violet -> fuchsia). -->
+  <rect width="64" height="64" rx="16" fill="url(#swariGradient)"/>
+
+  <!--
+    Two bold bars of unequal height. They read as the first syllable of a
+    waveform, and at favicon size they are still two clearly separated marks
+    instead of a smudge. The right bar is the lighter one: a phrase and its
+    echo — the "cloned" voice.
+  -->
+  <rect x="15" y="19" width="14" height="26" rx="7" fill="#ffffff"/>
+  <rect x="35" y="26" width="14" height="12" rx="6" fill="#ffffff" fill-opacity="0.6"/>
+</svg>

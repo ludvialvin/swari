@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Swari — Text to Audio</title>
+  <meta name="description" content="Swari: studio text-to-speech dan voice cloning. FastAPI + ONNX Runtime + Tailwind CSS." />
+  <meta name="theme-color" content="#8b5cf6" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0b1020" media="(prefers-color-scheme: dark)" />
+  <meta property="og:title" content="Swari — Text to Audio" />
+  <meta property="og:description" content="Studio text-to-speech dan voice cloning yang berjalan lokal." />
+  <meta property="og:image" content="/static/og-image.png" />
+  <meta property="og:type" content="website" />
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" />
+  <link rel="manifest" href="/site.webmanifest" />
+
+  <!--
+    Tema diterapkan SEBELUM stylesheet dimuat supaya tidak ada kedipan tema salah.
+    Disimpan di localStorage dengan kunci "tts-theme": "system" | "light" | "dark".
+  -->
+  <script>
+    (function () {
+      try {
+        var stored = window.localStorage.getItem("tts-theme");
+        var mode = stored === "light" || stored === "dark" || stored === "system" ? stored : "system";
+        var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        var dark = mode === "dark" || (mode === "system" && prefersDark);
+        var root = document.documentElement;
+        root.classList.toggle("dark", dark);
+        root.setAttribute("data-theme", mode);
+      } catch (error) {
+        /* localStorage bisa diblokir; pakai tema terang sebagai fallback. */
+      }
+    })();
+  </script>
+
+  <link rel="stylesheet" href="/static/tailwind.css" />
+</head>
+<body class="min-h-screen bg-slate-50 text-slate-900 antialiased selection:bg-violet-500/30 dark:bg-slate-950 dark:text-slate-100">
+
+  <!-- Latar dekoratif -->
+  <div aria-hidden="true" class="pointer-events-none fixed inset-0 overflow-hidden">
+    <div class="absolute -top-40 -left-32 h-96 w-96 rounded-full bg-violet-400/20 blur-3xl dark:bg-violet-600/20"></div>
+    <div class="absolute top-1/3 -right-24 h-80 w-80 rounded-full bg-fuchsia-400/15 blur-3xl dark:bg-fuchsia-600/15"></div>
+    <div class="absolute bottom-0 left-1/3 h-72 w-72 rounded-full bg-sky-400/10 blur-3xl dark:bg-sky-500/10"></div>
+  </div>
+
+  <div class="relative mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-6 sm:px-6 lg:px-8">
+
+    <!-- Header -->
+    <header class="pb-6">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <a href="#/studio" class="flex items-center gap-3 rounded-2xl focus:outline-none focus:ring-2 focus:ring-violet-500/40">
+          <!-- Logo Swari: dua bar gelombang suara, tetap terbaca sampai 16px. -->
+          <svg class="h-11 w-11 drop-shadow-lg drop-shadow-violet-500/30 dark:drop-shadow-violet-900/40" viewBox="0 0 64 64" role="img" aria-label="Swari" focusable="false">
+            <defs>
+              <linearGradient id="swariHeaderGradient" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#8b5cf6"/>
+                <stop offset="1" stop-color="#d946ef"/>
+              </linearGradient>
+            </defs>
+            <rect width="64" height="64" rx="16" fill="url(#swariHeaderGradient)"/>
+            <rect x="15" y="19" width="14" height="26" rx="7" fill="#fff"/>
+            <rect x="35" y="26" width="14" height="12" rx="6" fill="#fff" fill-opacity="0.6"/>
+          </svg>
+          <div>
+            <h1 class="text-lg font-semibold tracking-tight sm:text-xl">Swari</h1>
+            <p class="text-xs text-slate-600 dark:text-slate-400">Text &rarr; Audio &middot; Voice Clone</p>
+          </div>
+        </a>
+
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <!-- Pengalih tema: Sistem / Terang / Gelap -->
+          <div id="theme-switcher" role="group" aria-label="Tema tampilan"
+               class="inline-flex items-center gap-0.5 rounded-full border border-slate-200 bg-white/80 p-0.5 shadow-sm backdrop-blur dark:border-white/10 dark:bg-white/5 dark:shadow-none">
+            <button type="button" id="theme-btn-light" data-theme-value="light" aria-label="Terang" aria-pressed="false" title="Terang"
+              class="theme-btn flex h-7 w-7 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/40 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white">
+              <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2.25m6.364.386-1.591 1.591M21 12h-2.25m-.386 6.364-1.591-1.591M12 18.75V21m-4.773-4.227-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0Z" />
+              </svg>
+            </button>
+            <button type="button" id="theme-btn-system" data-theme-value="system" aria-label="Ikuti sistem" aria-pressed="true" title="Ikuti sistem"
+              class="theme-btn flex h-7 w-7 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/40 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white">
+              <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 17.25v1.007a3 3 0 0 1-.879 2.122L7.5 21h9l-.621-.621A3 3 0 0 1 15 18.257V17.25m6-12V15a2.25 2.25 0 0 1-2.25 2.25H5.25A2.25 2.25 0 0 1 3 15V5.25m18 0A2.25 2.25 0 0 0 18.75 3H5.25A2.25 2.25 0 0 0 3 5.25m18 0V12a2.25 2.25 0 0 1-2.25 2.25H5.25A2.25 2.25 0 0 1 3 12V5.25" />
+              </svg>
+            </button>
+            <button type="button" id="theme-btn-dark" data-theme-value="dark" aria-label="Gelap" aria-pressed="false" title="Gelap"
+              class="theme-btn flex h-7 w-7 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/40 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white">
+              <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21.752 15.002A9.72 9.72 0 0 1 18 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 0 0 3 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 0 0 9.002-5.998Z" />
+              </svg>
+            </button>
+          </div>
+
+          <div id="status-chip" class="flex items-center gap-2 rounded-full border border-slate-200 bg-white/80 px-3 py-1.5 text-xs text-slate-600 shadow-sm backdrop-blur dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:shadow-none">
+            <span id="status-dot" class="h-2 w-2 rounded-full bg-amber-400 animate-pulse"></span>
+            <span id="status-text">Menghubungkan&hellip;</span>
+          </div>
+
+          <a href="/docs" target="_blank" rel="noreferrer"
+             class="rounded-full border border-slate-200 bg-white/80 px-3 py-1.5 text-xs text-slate-600 shadow-sm transition hover:bg-white hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/40 dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:shadow-none dark:hover:bg-white/10 dark:hover:text-white">
+            API Docs
+          </a>
+        </div>
+      </div>
+
+      <!-- Navigasi halaman (hash routing) -->
+      <nav aria-label="Navigasi utama" class="mt-4">
+        <div role="tablist" class="inline-flex flex-wrap gap-1 rounded-2xl border border-slate-200 bg-white/80 p-1 shadow-sm backdrop-blur dark:border-white/10 dark:bg-white/5 dark:shadow-none">
+          <a id="nav-studio" href="#/studio" role="tab" aria-selected="true" aria-controls="page-studio" data-route="studio"
+             class="nav-tab inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-violet-500/40">
+            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 0 0 6-6v-1.5m-6 7.5a6 6 0 0 1-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 0 1-3-3V4.5a3 3 0 1 1 6 0v8.25a3 3 0 0 1-3 3Z" />
+            </svg>
+            Studio
+          </a>
+          <a id="nav-clone" href="#/clone" role="tab" aria-selected="false" aria-controls="page-clone" data-route="clone"
+             class="nav-tab inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-violet-500/40">
+            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 0 0 6-6v-1.5m-6 7.5a6 6 0 0 1-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 0 1-3-3V4.5a3 3 0 1 1 6 0v8.25a3 3 0 0 1-3 3Z" />
+            </svg>
+            Voice Clone
+          </a>
+        </div>
+      </nav>
+    </header>
+
+    <!-- ============================================================ STUDIO -->
+    <div id="page-studio" data-page="studio" class="flex-1">
+      <main class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+
+        <!-- Kolom kiri: form -->
+        <section class="flex flex-col gap-6">
+
+          <!-- Input teks -->
+          <div class="rounded-3xl border border-slate-200 bg-white p-5 shadow-xl shadow-slate-900/5 backdrop-blur sm:p-6 dark:border-white/10 dark:bg-white/[0.03] dark:shadow-2xl dark:shadow-black/30">
+            <div class="mb-3 flex items-center justify-between">
+              <label for="text-input" class="text-sm font-medium text-slate-700 dark:text-slate-200">Teks</label>
+              <span class="text-xs tabular-nums text-slate-600 dark:text-slate-400">
+                <span id="char-count">0</span> / <span id="max-chars">5000</span>
+              </span>
+            </div>
+
+            <textarea id="text-input" rows="6" spellcheck="false"
+              class="w-full resize-y rounded-2xl border border-slate-300 bg-slate-50 p-4 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/20 dark:border-white/10 dark:bg-slate-950/60 dark:text-slate-100 dark:placeholder:text-slate-600 dark:focus:border-violet-400/60 dark:focus:ring-violet-500/30"
+              placeholder="Tulis atau tempel teks di sini, lalu tekan Generate.&#10;Contoh: Selamat pagi! Ini adalah aplikasi text-to-speech sederhana yang dibangun dengan FastAPI dan ONNX Runtime."></textarea>
+
+            <div class="mt-3 flex flex-wrap items-center gap-2">
+              <span class="text-xs text-slate-600 dark:text-slate-400">Contoh:</span>
+              <button type="button" data-sample="id" class="sample-btn rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white">Bahasa Indonesia</button>
+              <button type="button" data-sample="en" class="sample-btn rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white">English</button>
+              <button type="button" data-sample="long" class="sample-btn rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white">Teks panjang</button>
+              <button type="button" id="clear-text" class="ml-auto rounded-lg border border-slate-200 px-2.5 py-1 text-xs text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-white/10 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white">Bersihkan</button>
+            </div>
+          </div>
+
+          <!-- Kontrol suara -->
+          <div class="rounded-3xl border border-slate-200 bg-white p-5 shadow-xl shadow-slate-900/5 backdrop-blur sm:p-6 dark:border-white/10 dark:bg-white/[0.03] dark:shadow-2xl dark:shadow-black/30">
+            <div class="grid gap-5 sm:grid-cols-2">
+              <div class="sm:col-span-2">
+                <label for="voice-select" class="mb-2 block text-sm font-medium text-slate-700 dark:text-slate-200">Suara</label>
+                <select id="voice-select"
+                  class="w-full appearance-none rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/20 dark:border-white/10 dark:bg-slate-950/60 dark:text-slate-100 dark:focus:border-violet-400/60 dark:focus:ring-violet-500/30">
+                  <option value="">Memuat suara&hellip;</option>
+                </select>
+                <p id="voice-hint" class="mt-1.5 text-xs text-slate-600 dark:text-slate-400"></p>
+              </div>
+
+              <div>
+                <div class="mb-2 flex items-center justify-between">
+                  <label for="speed" class="text-sm font-medium text-slate-700 dark:text-slate-200">Kecepatan</label>
+                  <span id="speed-value" class="text-xs tabular-nums text-violet-600 dark:text-violet-300">1.0&times;</span>
+                </div>
+                <input id="speed" type="range" min="0.5" max="2" step="0.05" value="1"
+                  class="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-slate-300 accent-violet-600 dark:bg-white/10 dark:accent-violet-500" />
+              </div>
+
+              <div>
+                <div class="mb-2 flex items-center justify-between">
+                  <label for="volume" class="text-sm font-medium text-slate-700 dark:text-slate-200">Volume</label>
+                  <span id="volume-value" class="text-xs tabular-nums text-violet-600 dark:text-violet-300">100%</span>
+                </div>
+                <input id="volume" type="range" min="0.2" max="2" step="0.05" value="1"
+                  class="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-slate-300 accent-violet-600 dark:bg-white/10 dark:accent-violet-500" />
+              </div>
+
+              <div class="sm:col-span-2">
+                <span class="mb-2 block text-sm font-medium text-slate-700 dark:text-slate-200">Format</span>
+                <div id="format-group" class="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-white/10 dark:bg-slate-950/60">
+                  <button type="button" data-format="wav" class="format-btn rounded-lg px-4 py-1.5 text-xs font-medium text-slate-900 transition">WAV</button>
+                  <button type="button" data-format="mp3" class="format-btn rounded-lg px-4 py-1.5 text-xs font-medium text-slate-600 transition hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">MP3</button>
+                </div>
+                <p class="mt-1.5 text-xs text-slate-600 dark:text-slate-400">MP3 membutuhkan <code class="rounded bg-slate-200 px-1 text-slate-700 dark:bg-white/10 dark:text-slate-300">ffmpeg</code>; jika tidak ada, otomatis kembali ke WAV.</p>
+              </div>
+            </div>
+
+            <div class="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
+              <button id="generate-btn" type="button"
+                class="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-violet-500/25 transition hover:from-violet-500 hover:to-fuchsia-500 focus:outline-none focus:ring-2 focus:ring-violet-400/60 disabled:cursor-not-allowed disabled:opacity-60 dark:shadow-violet-900/40">
+                <svg id="btn-spinner" class="hidden h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                  <path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V0C5.373 0 0 5.373 0 12h4Z"></path>
+                </svg>
+                <svg id="btn-icon" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 0 0 6-6v-1.5m-6 7.5a6 6 0 0 1-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 0 1-3-3V4.5a3 3 0 1 1 6 0v8.25a3 3 0 0 1-3 3Z" />
+                </svg>
+                <span id="btn-label">Generate Audio</span>
+              </button>
+              <kbd class="hidden rounded-lg border border-slate-200 bg-slate-100 px-2.5 py-1.5 text-xs text-slate-600 sm:block dark:border-white/10 dark:bg-white/5 dark:text-slate-400">Ctrl + Enter</kbd>
+            </div>
+          </div>
+
+          <!-- Pesan error -->
+          <div id="error-box" class="hidden rounded-2xl border border-rose-300 bg-rose-50 p-4 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200" role="alert">
+            <div class="flex items-start gap-3">
+              <svg class="mt-0.5 h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z" />
+              </svg>
+              <div>
+                <p class="font-medium">Gagal membuat audio</p>
+                <p id="error-text" class="mt-1 text-rose-600/90 dark:text-rose-200/80"></p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Kolom kanan: hasil + riwayat -->
+        <aside class="flex flex-col gap-6">
+
+          <!-- Pemutar -->
+          <div id="result-card" class="rounded-3xl border border-slate-200 bg-white p-5 shadow-xl shadow-slate-900/5 backdrop-blur dark:border-white/10 dark:bg-white/[0.03] dark:shadow-2xl dark:shadow-black/30">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-semibold text-slate-700 dark:text-slate-200">Hasil</h2>
+              <span id="result-badge" class="rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-400">belum ada</span>
+            </div>
+
+            <div id="result-empty" class="mt-6 flex flex-col items-center justify-center gap-3 py-8 text-center">
+              <div class="flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 dark:border-white/10 dark:bg-white/5">
+                <svg class="h-7 w-7 text-slate-400 dark:text-slate-400" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 9l10.5-3m0 6.553v3.75a2.25 2.25 0 0 1-1.632 2.163l-1.32.377a1.803 1.803 0 1 1-.99-3.467l2.31-.66a2.25 2.25 0 0 0 1.632-2.163Zm0 0V2.25L9 5.25v10.303m0 0v3.75a2.25 2.25 0 0 1-1.632 2.163l-1.32.377a1.803 1.803 0 0 1-.99-3.467l2.31-.66A2.25 2.25 0 0 0 9 15.553Z" />
+                </svg>
+              </div>
+              <p class="text-xs text-slate-600 dark:text-slate-400">Audio yang dihasilkan akan muncul di sini.</p>
+            </div>
+
+            <div id="result-content" class="hidden">
+              <audio id="audio-player" controls preload="none" class="mt-4 w-full"></audio>
+
+              <dl class="mt-4 grid grid-cols-2 gap-3 text-xs">
+                <div class="rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-white/5 dark:bg-white/5">
+                  <dt class="text-slate-600 dark:text-slate-400">Durasi</dt>
+                  <dd id="meta-duration" class="mt-0.5 font-medium text-slate-800 dark:text-slate-200">—</dd>
+                </div>
+                <div class="rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-white/5 dark:bg-white/5">
+                  <dt class="text-slate-600 dark:text-slate-400">Ukuran</dt>
+                  <dd id="meta-size" class="mt-0.5 font-medium text-slate-800 dark:text-slate-200">—</dd>
+                </div>
+                <div class="rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-white/5 dark:bg-white/5">
+                  <dt class="text-slate-600 dark:text-slate-400">Engine</dt>
+                  <dd id="meta-engine" class="mt-0.5 font-medium text-slate-800 dark:text-slate-200">—</dd>
+                </div>
+                <div class="rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-white/5 dark:bg-white/5">
+                  <dt class="text-slate-600 dark:text-slate-400">Sample rate</dt>
+                  <dd id="meta-rate" class="mt-0.5 font-medium text-slate-800 dark:text-slate-200">—</dd>
+                </div>
+              </dl>
+
+              <p id="result-notes" class="mt-3 hidden rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-800 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-200"></p>
+
+              <a id="download-link" href="#" download
+                 class="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10 dark:hover:text-white">
+                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3" />
+                </svg>
+                Unduh audio
+              </a>
+            </div>
+          </div>
+
+          <!-- Riwayat -->
+          <div class="flex min-h-0 flex-1 flex-col rounded-3xl border border-slate-200 bg-white p-5 shadow-xl shadow-slate-900/5 backdrop-blur dark:border-white/10 dark:bg-white/[0.03] dark:shadow-2xl dark:shadow-black/30">
+            <div class="mb-3 flex items-center justify-between">
+              <h2 class="text-sm font-semibold text-slate-700 dark:text-slate-200">Riwayat</h2>
+              <button id="clear-history" type="button" class="text-[11px] text-slate-600 transition hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-300">Hapus semua</button>
+            </div>
+            <p id="history-empty" class="py-4 text-center text-xs text-slate-600 dark:text-slate-400">Belum ada riwayat.</p>
+            <ul id="history-list" class="flex max-h-80 flex-col gap-2 overflow-y-auto pr-1"></ul>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <!-- ======================================================= VOICE CLONE -->
+    <div id="page-clone" data-page="clone" class="hidden flex-1">
+      <main class="flex flex-col gap-6">
+
+        <!-- Pesan error halaman clone -->
+        <div id="clone-error-box" class="hidden rounded-2xl border border-rose-300 bg-rose-50 p-4 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200" role="alert">
+          <div class="flex items-start gap-3">
+            <svg class="mt-0.5 h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z" />
+            </svg>
+            <div class="min-w-0 flex-1">
+              <p class="font-medium">Terjadi kesalahan</p>
+              <p id="clone-error-text" class="mt-1 break-words text-rose-600/90 dark:text-rose-200/80"></p>
+            </div>
+            <button type="button" id="clone-error-close" aria-label="Tutup pesan kesalahan"
+              class="shrink-0 rounded-lg p-1 text-rose-600 transition hover:bg-rose-100 hover:text-rose-700 dark:text-rose-300 dark:hover:bg-rose-500/20 dark:hover:text-white">
+              <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
+
+          <!-- Kolom kiri: buat clone + tips -->
+          <section class="flex flex-col gap-6">
+            <form id="clone-create-form" novalidate
+              class="rounded-3xl border border-slate-200 bg-white p-5 shadow-xl shadow-slate-900/5 backdrop-blur dark:border-white/10 dark:bg-white/[0.03] dark:shadow-2xl dark:shadow-black/30">
+              <h2 class="text-sm font-semibold text-slate-700 dark:text-slate-200">Buat clone baru</h2>
+              <p class="mt-1 text-xs text-slate-600 dark:text-slate-400">Beri nama, lalu unggah contoh rekaman suara Anda.</p>
+
+              <div class="mt-4 flex flex-col gap-4">
+                <div>
+                  <label for="clone-name" class="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-200">
+                    Nama <span class="text-rose-600 dark:text-rose-400" aria-hidden="true">*</span>
+                  </label>
+                  <input id="clone-name" type="text" required maxlength="80" autocomplete="off"
+                    aria-describedby="clone-name-help"
+                    class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/20 dark:border-white/10 dark:bg-slate-950/60 dark:text-slate-100 dark:placeholder:text-slate-600 dark:focus:border-violet-400/60 dark:focus:ring-violet-500/30"
+                    placeholder="Contoh: Suara Saya" />
+                  <p id="clone-name-help" class="mt-1.5 text-xs text-slate-600 dark:text-slate-400">Wajib diisi, maksimal 80 karakter.</p>
+                </div>
+
+                <div>
+                  <label for="clone-description" class="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-200">Deskripsi <span class="font-normal text-slate-600 dark:text-slate-400">(opsional)</span></label>
+                  <textarea id="clone-description" rows="3" maxlength="300"
+                    class="w-full resize-y rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/20 dark:border-white/10 dark:bg-slate-950/60 dark:text-slate-100 dark:placeholder:text-slate-600 dark:focus:border-violet-400/60 dark:focus:ring-violet-500/30"
+                    placeholder="Catatan singkat, misalnya sumber rekaman."></textarea>
+                </div>
+
+                <button id="clone-create-btn" type="submit"
+                  class="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-violet-500/25 transition hover:from-violet-500 hover:to-fuchsia-500 focus:outline-none focus:ring-2 focus:ring-violet-400/60 disabled:cursor-not-allowed disabled:opacity-60 dark:shadow-violet-900/40">
+                  <svg id="clone-create-spinner" class="hidden h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V0C5.373 0 0 5.373 0 12h4Z"></path>
+                  </svg>
+                  <span id="clone-create-label">Buat clone</span>
+                </button>
+              </div>
+            </form>
+
+            <div class="rounded-3xl border border-slate-200 bg-white p-5 shadow-xl shadow-slate-900/5 backdrop-blur dark:border-white/10 dark:bg-white/[0.03] dark:shadow-2xl dark:shadow-black/30">
+              <h2 class="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200">
+                <svg class="h-4 w-4 text-violet-600 dark:text-violet-300" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 18v-5.25m0 0a6.01 6.01 0 0 0 1.5-.189m-1.5.189a6.01 6.01 0 0 1-1.5-.189m3.75 7.478a12.06 12.06 0 0 1-4.5 0m3.75 2.383a14.406 14.406 0 0 1-3 0M14.25 18v-.192c0-.983.658-1.823 1.508-2.316a7.5 7.5 0 1 0-7.517 0c.85.493 1.509 1.333 1.509 2.316V18" />
+                </svg>
+                Tips rekaman
+              </h2>
+              <ul class="mt-3 flex flex-col gap-2 text-xs text-slate-600 dark:text-slate-400">
+                <li class="flex gap-2"><span class="text-violet-700 dark:text-violet-300" aria-hidden="true">&bull;</span><span><strong class="font-medium text-slate-700 dark:text-slate-300">10&ndash;30 detik</strong> audio bersih sudah cukup untuk hasil terbaik.</span></li>
+                <li class="flex gap-2"><span class="text-violet-700 dark:text-violet-300" aria-hidden="true">&bull;</span><span>Satu pembicara saja, tanpa suara lain.</span></li>
+                <li class="flex gap-2"><span class="text-violet-700 dark:text-violet-300" aria-hidden="true">&bull;</span><span>Tanpa musik latar, gema, atau kebisingan ruangan.</span></li>
+                <li class="flex gap-2"><span class="text-violet-700 dark:text-violet-300" aria-hidden="true">&bull;</span><span>Format didukung: WAV, MP3, OGG, FLAC, M4A, WEBM, AAC, OPUS.</span></li>
+              </ul>
+            </div>
+          </section>
+
+          <!-- Kolom kanan: daftar clone + detail -->
+          <section class="flex min-w-0 flex-col gap-6">
+
+            <div class="rounded-3xl border border-slate-200 bg-white p-5 shadow-xl shadow-slate-900/5 backdrop-blur dark:border-white/10 dark:bg-white/[0.03] dark:shadow-2xl dark:shadow-black/30">
+              <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  Clone suara saya
+                  <span id="clone-count" class="ml-1 rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-normal text-slate-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-400">0</span>
+                </h2>
+                <button id="clone-refresh" type="button"
+                  class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/40 dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white">
+                  <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992V4.356m0 4.992-3.181-3.183a8.25 8.25 0 0 0-13.803 3.7M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7" />
+                  </svg>
+                  Muat ulang
+                </button>
+              </div>
+
+              <!-- Empty state -->
+              <div id="clone-empty" class="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 py-10 text-center dark:border-white/15 dark:bg-white/[0.02]">
+                <div class="flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-200 bg-white dark:border-white/10 dark:bg-white/5">
+                  <svg class="h-7 w-7 text-slate-400 dark:text-slate-400" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 0 0 6-6v-1.5m-6 7.5a6 6 0 0 1-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 0 1-3-3V4.5a3 3 0 1 1 6 0v8.25a3 3 0 0 1-3 3Z" />
+                  </svg>
+                </div>
+                <p class="text-sm font-medium text-slate-700 dark:text-slate-200">Belum ada voice clone</p>
+                <p class="max-w-sm text-xs text-slate-600 dark:text-slate-400">
+                  Mulai dengan mengisi form <strong class="font-medium text-slate-700 dark:text-slate-300">Buat clone baru</strong> di samping.
+                  Setelah clone dibuat, unggah 1&ndash;3 contoh rekaman 10&ndash;30 detik, tekan <strong class="font-medium text-slate-700 dark:text-slate-300">Latih</strong>,
+                  lalu suara hasil latihan otomatis muncul di halaman Studio.
+                </p>
+              </div>
+
+              <p id="clone-loading" class="hidden py-6 text-center text-xs text-slate-600 dark:text-slate-400">Memuat daftar clone&hellip;</p>
+              <ul id="clone-list" class="flex flex-col gap-3"></ul>
+            </div>
+
+            <!-- Panel detail -->
+            <div id="clone-detail" class="hidden rounded-3xl border border-slate-200 bg-white p-5 shadow-xl shadow-slate-900/5 backdrop-blur dark:border-white/10 dark:bg-white/[0.03] dark:shadow-2xl dark:shadow-black/30">
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <h2 id="detail-name" class="truncate text-base font-semibold text-slate-900 dark:text-slate-100">—</h2>
+                    <span id="detail-status" class="rounded-full border px-2 py-0.5 text-[11px] font-medium">—</span>
+                  </div>
+                  <p id="detail-description" class="mt-1 text-xs text-slate-600 dark:text-slate-400"></p>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button id="detail-train" type="button"
+                    class="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 px-3.5 py-2 text-xs font-semibold text-white shadow-lg shadow-violet-500/25 transition hover:from-violet-500 hover:to-fuchsia-500 focus:outline-none focus:ring-2 focus:ring-violet-400/60 disabled:cursor-not-allowed disabled:opacity-60 dark:shadow-violet-900/40">
+                    <svg id="detail-train-spinner" class="hidden h-3.5 w-3.5 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                      <path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V0C5.373 0 0 5.373 0 12h4Z"></path>
+                    </svg>
+                    <span id="detail-train-label">Latih</span>
+                  </button>
+                  <button id="detail-delete" type="button" aria-label="Hapus clone ini"
+                    class="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 transition hover:bg-rose-100 focus:outline-none focus:ring-2 focus:ring-rose-400/50 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200 dark:hover:bg-rose-500/20">
+                    <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M6 7.5h12m-1.5 0-.6 10.5a1.5 1.5 0 0 1-1.5 1.4h-4.8a1.5 1.5 0 0 1-1.5-1.4L7.5 7.5m2.25 0V6a1.5 1.5 0 0 1 1.5-1.5h1.5A1.5 1.5 0 0 1 14.25 6v1.5" />
+                    </svg>
+                    Hapus
+                  </button>
+                </div>
+              </div>
+
+              <p id="detail-train-status" class="mt-3 hidden rounded-lg border border-violet-300 bg-violet-50 px-3 py-2 text-[11px] text-violet-700 dark:border-violet-400/30 dark:bg-violet-500/10 dark:text-violet-200"></p>
+
+              <dl class="mt-4 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+                <div class="rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-white/5 dark:bg-white/5">
+                  <dt class="text-slate-600 dark:text-slate-400">Jumlah sampel</dt>
+                  <dd id="detail-sample-count" class="mt-0.5 font-medium text-slate-800 dark:text-slate-200">—</dd>
+                </div>
+                <div class="rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-white/5 dark:bg-white/5">
+                  <dt class="text-slate-600 dark:text-slate-400">Total durasi</dt>
+                  <dd id="detail-seconds" class="mt-0.5 font-medium text-slate-800 dark:text-slate-200">—</dd>
+                </div>
+                <div class="rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-white/5 dark:bg-white/5">
+                  <dt class="text-slate-600 dark:text-slate-400">Kualitas</dt>
+                  <dd id="detail-quality" class="mt-0.5 font-medium text-slate-800 dark:text-slate-200">—</dd>
+                </div>
+                <div class="rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-white/5 dark:bg-white/5">
+                  <dt class="text-slate-600 dark:text-slate-400">Dibuat</dt>
+                  <dd id="detail-created" class="mt-0.5 font-medium text-slate-800 dark:text-slate-200">—</dd>
+                </div>
+              </dl>
+
+              <!-- Hasil pelatihan -->
+              <div id="detail-report" class="mt-5 hidden rounded-2xl border border-violet-200 bg-violet-50/70 p-4 dark:border-violet-400/20 dark:bg-violet-500/10">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <h3 class="flex items-center gap-2 text-sm font-semibold text-violet-800 dark:text-violet-200">
+                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
+                    </svg>
+                    Hasil pelatihan
+                  </h3>
+                  <span id="detail-report-score" class="rounded-full border border-violet-300 bg-white px-2.5 py-0.5 text-[11px] font-medium text-violet-700 dark:border-violet-400/30 dark:bg-white/10 dark:text-violet-200">—</span>
+                </div>
+                <div id="detail-report-bar" class="mt-3 h-2 w-full overflow-hidden rounded-full bg-violet-200/70 dark:bg-white/10" role="img" aria-label="Skor kualitas">
+                  <div id="detail-report-fill" class="h-full rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-500 transition-all" style="width: 0%"></div>
+                </div>
+                <dl id="detail-report-features" class="mt-3 grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-3"></dl>
+                <ul id="detail-report-notes" class="mt-3 flex flex-col gap-1 text-[11px] text-violet-800 dark:text-violet-200"></ul>
+              </div>
+
+              <!-- Unggah sampel -->
+              <div class="mt-6">
+                <h3 class="text-sm font-semibold text-slate-700 dark:text-slate-200">Sampel suara</h3>
+                <p class="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                  Untuk hasil terbaik gunakan <strong class="font-medium text-slate-700 dark:text-slate-300">10&ndash;30 detik</strong> rekaman bersih,
+                  satu pembicara, tanpa musik latar atau kebisingan.
+                </p>
+
+                <div id="clone-dropzone" tabindex="0" role="button" aria-label="Zona unggah berkas audio"
+                  class="mt-3 flex cursor-pointer flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-center transition focus:outline-none focus:ring-2 focus:ring-violet-500/40 dark:border-white/15 dark:bg-white/[0.02]">
+                  <svg class="h-8 w-8 text-slate-400 dark:text-slate-400" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 16.5V9.75m0 0 3 3m-3-3-3 3M6.75 19.5a4.5 4.5 0 0 1-1.41-8.775 5.25 5.25 0 0 1 10.233-2.33 3 3 0 0 1 3.758 3.848A3.752 3.752 0 0 1 18 19.5H6.75Z" />
+                  </svg>
+                  <p class="text-xs text-slate-600 dark:text-slate-300">
+                    Tarik &amp; lepas berkas audio di sini, atau
+                    <span class="font-medium text-violet-700 underline decoration-dotted dark:text-violet-300">pilih berkas</span>
+                  </p>
+                  <p class="text-[11px] text-slate-600 dark:text-slate-400">WAV, MP3, OGG, FLAC, M4A, WEBM, AAC, OPUS &middot; bisa banyak berkas sekaligus</p>
+                  <input id="clone-file-input" type="file" accept="audio/*" multiple class="sr-only" aria-label="Pilih berkas audio" />
+                </div>
+
+                <div class="mt-3 flex flex-wrap items-center gap-2">
+                  <button id="clone-upload-btn" type="button"
+                    class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/40 disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10 dark:hover:text-white">
+                    <svg id="clone-upload-spinner" class="hidden h-3.5 w-3.5 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                      <path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V0C5.373 0 0 5.373 0 12h4Z"></path>
+                    </svg>
+                    <span id="clone-upload-label">Unggah berkas terpilih</span>
+                  </button>
+                  <span id="clone-upload-status" class="text-[11px] text-slate-600 dark:text-slate-400"></span>
+                </div>
+                <div id="clone-upload-progress" class="mt-2 hidden h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-white/10">
+                  <div id="clone-upload-fill" class="h-full w-0 rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-500 transition-all"></div>
+                </div>
+
+                <div id="clone-rejected" class="mt-3 hidden rounded-xl border border-amber-300 bg-amber-50 p-3 text-[11px] text-amber-800 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-200">
+                  <p class="font-medium">Beberapa berkas ditolak:</p>
+                  <ul id="clone-rejected-list" class="mt-1 flex list-inside list-disc flex-col gap-0.5"></ul>
+                </div>
+
+                <p id="clone-samples-empty" class="mt-4 text-xs text-slate-600 dark:text-slate-400">Belum ada sampel. Unggah minimal satu berkas audio.</p>
+                <ul id="clone-samples-list" class="mt-3 flex flex-col gap-2"></ul>
+              </div>
+
+              <!-- Pratinjau -->
+              <div class="mt-6 border-t border-slate-200 pt-5 dark:border-white/10">
+                <h3 class="text-sm font-semibold text-slate-700 dark:text-slate-200">Pratinjau suara</h3>
+                <label for="clone-preview-text" class="mt-2 block text-xs text-slate-600 dark:text-slate-400">Teks yang akan dibacakan</label>
+                <textarea id="clone-preview-text" rows="2" maxlength="500" spellcheck="false"
+                  class="mt-1.5 w-full resize-y rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/20 dark:border-white/10 dark:bg-slate-950/60 dark:text-slate-100 dark:placeholder:text-slate-600 dark:focus:border-violet-400/60 dark:focus:ring-violet-500/30"
+                  placeholder="Contoh: Halo, ini adalah hasil latihan suara saya.">Halo, ini adalah pratinjau suara hasil pelatihan saya.</textarea>
+                <div class="mt-2.5 flex flex-wrap items-center gap-3">
+                  <button id="clone-preview-btn" type="button"
+                    class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/40 disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10 dark:hover:text-white">
+                    <svg id="clone-preview-spinner" class="hidden h-3.5 w-3.5 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                      <path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V0C5.373 0 0 5.373 0 12h4Z"></path>
+                    </svg>
+                    <span id="clone-preview-label">Pratinjau suara</span>
+                  </button>
+                  <span id="clone-preview-meta" class="text-[11px] text-slate-600 dark:text-slate-400"></span>
+                </div>
+                <audio id="clone-preview-player" controls preload="none" class="mt-3 hidden w-full"></audio>
+              </div>
+            </div>
+
+            <p id="clone-detail-hint" class="text-center text-xs text-slate-600 dark:text-slate-400">
+              Pilih salah satu clone di atas untuk melihat detail, mengunggah sampel, dan melatih suara.
+            </p>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <footer class="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-5 text-xs text-slate-600 dark:border-white/5 dark:text-slate-400">
+      <p class="flex items-center gap-1.5">
+        <svg class="h-4 w-4 text-violet-600 dark:text-violet-400" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+          <rect x="2" y="2" width="60" height="60" rx="15" fill="none" stroke="currentColor" stroke-width="4" stroke-opacity="0.35"/>
+          <rect x="15" y="19" width="14" height="26" rx="7" fill="currentColor"/>
+          <rect x="35" y="26" width="14" height="12" rx="6" fill="currentColor" fill-opacity="0.55"/>
+        </svg>
+        Swari &middot; FastAPI &middot; ONNX Runtime &middot; Tailwind CSS
+      </p>
+      <p id="footer-engines"></p>
+    </footer>
+  </div>
+
+  <script src="/static/app.js" defer></script>
+  <script src="/static/clone.js" defer></script>
+</body>
+</html>
